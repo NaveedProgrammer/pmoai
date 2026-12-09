@@ -95,8 +95,11 @@ GROQ_API_URL=https://api.groq.com/openai/v1
 GROQ_MODEL=allam-2-7b
 GROQ_FALLBACK_MODEL=qwen/qwen3.8-27b
 GROQ_TIMEOUT=60
-GROQ_MAX_TOKENS=4096
-GROQ_PORTFOLIO_MAX_TOKENS=2048
+GROQ_MAX_TOKENS=896
+GROQ_PORTFOLIO_MAX_TOKENS=768
+GROQ_PROJECT_MAX_TOKENS=768
+GROQ_CHAT_MAX_TOKENS=512
+GROQ_OUTPUT_TOKEN_CEILING=896
 
 AI_AUTO_ANALYSIS=true
 AI_ANALYSIS_INTERVAL=600
@@ -116,6 +119,7 @@ GROQ_MIN_SECONDS_BETWEEN_CHAT=0
 - **Test:** Settings → **Test Connection**  
 - **Clear stale cooldown:** Settings → **Clear AI cooldown cache** or `php artisan groq:clear-rate-limit`  
 - After `.env` changes: `php artisan config:clear`
+- On free / on-demand Groq tiers, models like `qwen/qwen3.8-27b` may return **OTPM** errors if `max_tokens` is too high. Keep the values above (or lower `GROQ_OUTPUT_TOKEN_CEILING` to e.g. `768`). The app retries once with a smaller cap when Groq reports “Request too large”.
 
 ---
 

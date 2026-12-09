@@ -36,7 +36,7 @@
 <p class="small text-muted">Set <code>GROQ_API_KEY</code> in <code>.env</code>. Keys are never exposed to the browser.</p>
 <form method="post" action="{{ route('settings.ai') }}">@csrf @method('PUT')
 <input class="form-control mb-2" name="groq_model" value="{{ $settings['groq_model'] ?? config('services.groq.model') }}" placeholder="allam-2-7b">
-<p class="small text-muted mb-2">Use models your Groq account supports (e.g. <code>allam-2-7b</code>, <code>qwen/qwen3.8-27b</code>). Avoid <code>openai/gpt-oss-20b</code> if you hit rate limits — fallback is in <code>GROQ_FALLBACK_MODEL</code>.</p>
+<p class="small text-muted mb-2">Use models your Groq account supports (e.g. <code>allam-2-7b</code>, <code>qwen/qwen3.8-27b</code>). On free/on_demand tiers, set <code>GROQ_OUTPUT_TOKEN_CEILING=896</code> in <code>.env</code> if you see OTPM “Request too large” errors.</p>
 <p class="small mb-2">App-side limits: spacing <strong>{{ ($groqEnforceSpacing ?? false) ? 'on' : 'off' }}</strong> · cached Groq 429 <strong>{{ ($groqCacheProviderLimit ?? false) ? 'on' : 'off' }}</strong> (from <code>.env</code> on this server).</p>
 <form method="post" action="{{ route('settings.groq-clear-rate-limit') }}" class="d-inline mb-2">@csrf
 <button type="submit" class="btn btn-outline-warning btn-sm">Clear AI cooldown cache</button>

@@ -101,7 +101,10 @@ class AIAnalysisController extends Controller
 
         $response = $this->callGroq([
             ['role' => 'user', 'content' => 'Reply with JSON: {"status":"ok"}'],
-        ], false, ['rate_tier' => GroqRateLimitService::TIER_LIGHT]);
+        ], false, [
+            'rate_tier' => GroqRateLimitService::TIER_LIGHT,
+            'max_tokens' => (int) config('services.groq.chat_max_tokens', 512),
+        ]);
 
         if ($response['ok']) {
             return response()->json(['ok' => true, 'message' => 'Connection successful.']);
@@ -181,7 +184,7 @@ class AIAnalysisController extends Controller
             ['role' => 'system', 'content' => PmoConstants::systemPrompt()."\n\n".$this->portfolioResponseFormatHint()],
             ['role' => 'user', 'content' => $userContent],
         ], true, [
-            'max_tokens' => (int) config('services.groq.portfolio_max_tokens', 2048),
+            'max_tokens' => (int) config('services.groq.portfolio_max_tokens', 768),
         ]);
 
         if (! $groq['ok']) {
@@ -441,7 +444,9 @@ class AIAnalysisController extends Controller
         $groq = $this->callGroq([
             ['role' => 'system', 'content' => $systemPrompt],
             ['role' => 'user', 'content' => $userContent],
-        ], false);
+        ], false, [
+            'max_tokens' => (int) config('services.groq.project_max_tokens', 768),
+        ]);
 
         if (! $groq['ok']) {
             $run->update([
@@ -757,6 +762,42 @@ PROMPT;
         return (bool) config('services.groq.api_key');
     }
 
+    protected function capGroqMaxTokens(int $requested, string $rateTier): int
+    {
+        $ceiling = max(256, (int) config('services.groq.output_token_ceiling', 896));
+        $default = $rateTier === GroqRateLimitService::TIER_LIGHT
+            ? (int) config('services.groq.chat_max_tokens', 512)
+            : (int) config('services.groq.max_tokens', 896);
+
+        $tokens = $requested > 0 ? $requested : $default;
+
+        return max(256, min($tokens, $ceiling));
+    }
+
+    protected function suggestLowerMaxTokensFromGroqError(string $detail, int $currentMaxTokens): ?int
+    {
+        if ($detail === '') {
+            return null;
+        }
+
+        if (preg_match('/Limit\s+(\d+).*Requested\s+(\d+)/is', $detail, $m)) {
+            $limit = (int) $m[1];
+
+            return max(256, (int) floor($limit * 0.85));
+        }
+
+        if (preg_match('/OTPM|output tokens per minute|Request too large/i', $detail)) {
+            return max(256, (int) floor($currentMaxTokens * 0.65));
+        }
+
+        return null;
+    }
+
+    protected function groqErrorIsOutputTokenCap(string $detail): bool
+    {
+        return $detail !== '' && preg_match('/OTPM|output tokens per minute|Request too large/i', $detail);
+    }
+
     /**
      * @param  array<string, mixed>  $options
      */
@@ -771,11 +812,12 @@ PROMPT;
         ])));
 
         $timeout = (int) config('services.groq.timeout', 60);
-        $maxTokens = (int) ($options['max_tokens'] ?? config('services.groq.max_tokens', 4096));
         $rateTier = (string) ($options['rate_tier'] ?? GroqRateLimitService::TIER_HEAVY);
         if (! in_array($rateTier, [GroqRateLimitService::TIER_HEAVY, GroqRateLimitService::TIER_LIGHT], true)) {
             $rateTier = GroqRateLimitService::TIER_HEAVY;
         }
+
+        $maxTokens = $this->capGroqMaxTokens((int) ($options['max_tokens'] ?? 0), $rateTier);
 
         $messages = $this->ensureJsonKeywordInMessages($messages, $expectAnalysisSchema);
 
@@ -793,84 +835,102 @@ PROMPT;
                     continue;
                 }
 
-                $body = [
-                    'model' => $model,
-                    'messages' => $messages,
-                    'temperature' => 0.2,
-                    'max_tokens' => $maxTokens,
-                    'response_format' => ['type' => 'json_object'],
-                ];
+                $attemptTokens = $maxTokens;
 
-                $response = Http::withToken(config('services.groq.api_key'))
-                    ->timeout($timeout)
-                    ->post($url, $body);
-
-                if ($response->status() === 401 || $response->status() === 403) {
-                    return ['ok' => false, 'error' => 'Invalid Groq API key on this server. Update GROQ_API_KEY in .env, then run php artisan config:clear.'];
-                }
-
-                if ($response->status() === 429) {
-                    $retryAfter = (int) ($response->header('Retry-After') ?: 120);
-                    $this->groqRateLimit->recordRateLimit($model, $retryAfter);
-                    $detail = $response->json('error.message');
-                    if ($this->groqRateLimit->cachesProviderRateLimit()) {
-                        $lastError = $this->groqRateLimit->blockedErrorMessage($model);
-                    } else {
-                        $lastError = is_string($detail) && $detail !== ''
-                            ? 'Groq rate limit: '.mb_substr($detail, 0, 200)
-                            : 'Groq rate limit — try again in a moment.';
-                    }
-                    Log::warning('Groq API rate limited', [
+                for ($attempt = 0; $attempt < 4; $attempt++) {
+                    $body = [
                         'model' => $model,
-                        'retry_after' => $retryAfter,
-                        'detail' => is_string($detail) ? mb_substr($detail, 0, 200) : null,
-                        'key_tail' => mb_substr((string) config('services.groq.api_key'), -4),
-                    ]);
-
-                    continue;
-                }
-
-                if (! $response->successful()) {
-                    $detail = $response->json('error.message') ?? $response->body();
-                    Log::warning('Groq API error', [
-                        'status' => $response->status(),
-                        'model' => $model,
-                        'detail' => is_string($detail) ? mb_substr($detail, 0, 500) : $detail,
-                    ]);
-                    $lastError = 'Groq API request failed ('.$response->status().'). '
-                        .(is_string($detail) ? mb_substr($detail, 0, 180) : '');
-
-                    continue;
-                }
-
-                $message = $response->json('choices.0.message') ?? [];
-                $content = is_array($message) ? (string) ($message['content'] ?? '') : '';
-
-                if (trim($content) === '') {
-                    $lastError = 'Empty response from Groq API for model '.$model.'.';
-
-                    continue;
-                }
-
-                $decoded = json_decode($content, true);
-                if (! is_array($decoded)) {
-                    if (preg_match('/\{[\s\S]*\}/', $content, $m)) {
-                        $decoded = json_decode($m[0], true);
+                        'messages' => $messages,
+                        'temperature' => 0.2,
+                        'max_tokens' => $attemptTokens,
+                    ];
+                    if ($expectAnalysisSchema || $rateTier === GroqRateLimitService::TIER_LIGHT) {
+                        $body['response_format'] = ['type' => 'json_object'];
                     }
+
+                    $response = Http::withToken(config('services.groq.api_key'))
+                        ->timeout($timeout)
+                        ->post($url, $body);
+
+                    if ($response->status() === 401 || $response->status() === 403) {
+                        return ['ok' => false, 'error' => 'Invalid Groq API key on this server. Update GROQ_API_KEY in .env, then run php artisan config:clear.'];
+                    }
+
+                    if ($response->status() === 429) {
+                        $detail = (string) ($response->json('error.message') ?? '');
+                        $lower = $this->suggestLowerMaxTokensFromGroqError($detail, $attemptTokens);
+                        if ($lower !== null && $lower < $attemptTokens) {
+                            $attemptTokens = $lower;
+                            Log::info('Groq output token cap — retrying with lower max_tokens', [
+                                'model' => $model,
+                                'max_tokens' => $attemptTokens,
+                            ]);
+
+                            continue;
+                        }
+
+                        $retryAfter = (int) ($response->header('Retry-After') ?: 120);
+                        if (! $this->groqErrorIsOutputTokenCap($detail)) {
+                            $this->groqRateLimit->recordRateLimit($model, $retryAfter);
+                        }
+                        if ($this->groqRateLimit->cachesProviderRateLimit()) {
+                            $lastError = $this->groqRateLimit->blockedErrorMessage($model);
+                        } else {
+                            $lastError = $detail !== ''
+                                ? 'Groq rate limit: '.mb_substr($detail, 0, 220)
+                                : 'Groq rate limit — try again in a moment.';
+                        }
+                        Log::warning('Groq API rate limited', [
+                            'model' => $model,
+                            'retry_after' => $retryAfter,
+                            'detail' => mb_substr($detail, 0, 200),
+                        ]);
+
+                        break;
+                    }
+
+                    if (! $response->successful()) {
+                        $detail = $response->json('error.message') ?? $response->body();
+                        Log::warning('Groq API error', [
+                            'status' => $response->status(),
+                            'model' => $model,
+                            'detail' => is_string($detail) ? mb_substr($detail, 0, 500) : $detail,
+                        ]);
+                        $lastError = 'Groq API request failed ('.$response->status().'). '
+                            .(is_string($detail) ? mb_substr($detail, 0, 180) : '');
+
+                        break;
+                    }
+
+                    $message = $response->json('choices.0.message') ?? [];
+                    $content = is_array($message) ? (string) ($message['content'] ?? '') : '';
+
+                    if (trim($content) === '') {
+                        $lastError = 'Empty response from Groq API for model '.$model.'.';
+
+                        break;
+                    }
+
+                    $decoded = json_decode($content, true);
+                    if (! is_array($decoded)) {
+                        if (preg_match('/\{[\s\S]*\}/', $content, $m)) {
+                            $decoded = json_decode($m[0], true);
+                        }
+                    }
+                    if (! is_array($decoded)) {
+                        $lastError = 'Invalid JSON in Groq response.';
+
+                        break;
+                    }
+
+                    if ($expectAnalysisSchema) {
+                        $decoded = $this->coercePortfolioAnalysisShape($decoded);
+                    }
+
+                    $this->groqRateLimit->recordSuccessfulCall($rateTier);
+
+                    return ['ok' => true, 'data' => $decoded];
                 }
-                if (! is_array($decoded)) {
-                    $lastError = 'Invalid JSON in Groq response.';
-
-                    continue;
-                }
-
-                if ($expectAnalysisSchema) {
-                    $decoded = $this->coercePortfolioAnalysisShape($decoded);
-                }
-
-                $this->groqRateLimit->recordSuccessfulCall($rateTier);
-
-                return ['ok' => true, 'data' => $decoded];
             }
 
             if ($this->groqRateLimit->isBlocked()) {
@@ -1383,7 +1443,10 @@ HINT;
 
         $messages[] = ['role' => 'user', 'content' => $data['message']];
 
-        $groq = $this->callGroq($messages, false, ['rate_tier' => GroqRateLimitService::TIER_LIGHT]);
+        $groq = $this->callGroq($messages, false, [
+            'rate_tier' => GroqRateLimitService::TIER_LIGHT,
+            'max_tokens' => (int) config('services.groq.chat_max_tokens', 512),
+        ]);
 
         if (! $groq['ok']) {
             return response()->json(['ok' => false, 'reply' => $groq['error']], 422);
@@ -1443,7 +1506,10 @@ HINT;
 
         $messages[] = ['role' => 'user', 'content' => $data['message']];
 
-        $groq = $this->callGroq($messages, false, ['rate_tier' => GroqRateLimitService::TIER_LIGHT]);
+        $groq = $this->callGroq($messages, false, [
+            'rate_tier' => GroqRateLimitService::TIER_LIGHT,
+            'max_tokens' => (int) config('services.groq.chat_max_tokens', 512),
+        ]);
 
         if (! $groq['ok']) {
             return response()->json(['ok' => false, 'reply' => $groq['error']], 422);

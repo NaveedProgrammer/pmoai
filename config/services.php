@@ -42,8 +42,12 @@ return [
         'analysis_debounce' => env('AI_ANALYSIS_DEBOUNCE', 120),
         'auto_create_risks' => env('AI_AUTO_CREATE_RISKS', true),
         'risk_budget_threshold' => env('AI_RISK_BUDGET_THRESHOLD', 85),
-        'max_tokens' => env('GROQ_MAX_TOKENS', 4096),
-        'portfolio_max_tokens' => env('GROQ_PORTFOLIO_MAX_TOKENS', 2048),
+        // Groq on_demand tier OTPM is often 1000 — keep defaults under that (see GROQ_OUTPUT_TOKEN_CEILING)
+        'max_tokens' => env('GROQ_MAX_TOKENS', 896),
+        'portfolio_max_tokens' => env('GROQ_PORTFOLIO_MAX_TOKENS', 768),
+        'project_max_tokens' => env('GROQ_PROJECT_MAX_TOKENS', 768),
+        'chat_max_tokens' => env('GROQ_CHAT_MAX_TOKENS', 512),
+        'output_token_ceiling' => env('GROQ_OUTPUT_TOKEN_CEILING', 896),
         // App-side spacing between Groq calls (only when GROQ_ENFORCE_SPACING=true)
         'enforce_spacing' => env('GROQ_ENFORCE_SPACING', false),
         // Cache Groq 429 and block further calls until Retry-After (only when true)
