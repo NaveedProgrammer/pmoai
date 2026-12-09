@@ -1,0 +1,96 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Project;
+use App\Models\ProjectStage;
+use App\Services\ActivityLogService;
+use App\Services\NotificationService;
+use App\Services\ProjectPhaseService;
+use App\Support\ProjectTabRedirect;
+use App\Services\ProjectProgressService;
+use Illuminate\Http\Request;
+
+class ProjectStageController extends Controller
+{
+    public function __construct(
+        private ActivityLogService $activity,
+        private ProjectProgressService $progress,
+        private ProjectPhaseService $phases,
+        private NotificationService $notifications,
+    ) {}
+
+    public function index(Request $request)
+    {
+        $query = ProjectStage::with(['project', 'responsibleUser']);
+        if ($request->filled('project_id')) {
+            $query->where('project_id', $request->project_id);
+        }
+        $stages = $query->orderBy('project_id')->orderBy('sort_order')->paginate(20)->withQueryString();
+        $projects = Project::orderBy('name')->get(['id', 'name', 'project_code']);
+
+        return view('stages.index', compact('stages', 'projects'));
+    }
+
+    public function update(Request $request, ProjectStage $stage)
+    {
+        $data = $request->validate([
+            'name' => 'required|string|max:255',
+            'description' => 'nullable|string',
+            'responsible_user_id' => 'nullable|exists:users,id',
+            'planned_start_date' => 'nullable|date',
+            'planned_completion_date' => 'nullable|date',
+            'actual_start_date' => 'nullable|date',
+            'actual_completion_date' => 'nullable|date',
+            'progress' => 'nullable|numeric|min:0|max:100',
+            'status' => 'required|string|max:32',
+            'blockers' => 'nullable|string',
+            'required_resources' => 'nullable|string',
+        ]);
+
+        $wasCompleted = $stage->status === 'Completed';
+        $previousStatus = $stage->status;
+        $previousProgress = (float) $stage->progress;
+        $stage->update($data);
+        $stage->refresh();
+        $project = $stage->project;
+        $project->load('stages');
+
+        if ($data['status'] === 'Completed' && ! $wasCompleted) {
+            $next = $project->stages
+                ->where('sort_order', '>', $stage->sort_order)
+                ->sortBy('sort_order')
+                ->first();
+            if ($next && $next->status === 'Not Started') {
+                $next->update([
+                    'status' => 'In Progress',
+                    'actual_start_date' => $next->actual_start_date ?? now()->toDateString(),
+                ]);
+            }
+            $project->update([
+                'current_stage' => $next?->name ?? $stage->name,
+                'last_project_update' => now(),
+            ]);
+        } else {
+            $project->update([
+                'current_stage' => $stage->name,
+                'last_project_update' => now(),
+            ]);
+        }
+
+        $this->progress->recalculate($project->fresh(['stages', 'tasks']));
+        $this->phases->finalizeProjectIfDeliveryComplete($project->fresh(['stages', 'tasks']));
+        $project->refresh();
+
+        if ($project->isActive()) {
+            $this->notifications->notifyStageChange($project, $stage, [
+                'previous_status' => $previousStatus,
+                'previous_progress' => $previousProgress,
+            ]);
+        }
+
+        $this->activity->logAndScheduleAi(auth()->id(), 'stage_updated', $project, $stage, 'Stage updated: '.$stage->name);
+
+        return ProjectTabRedirect::afterProjectAction($project, $request, ['success' => 'Stage updated.']);
+    }
+}

@@ -1,0 +1,18 @@
+# Put this file as: htdocs/.htaccess
+# Use when Laravel lives in htdocs and the web entry is the public/ folder.
+# Keep public/.htaccess from the repo as public/htdocs/.htaccess (unchanged).
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Fix wrong asset URLs when APP_URL was set to .../public
+    RewriteRule ^public/(css|js|images|favicon\.ico)(/.*)?$ /$1$2 [L,R=301]
+
+    # Block direct access to Laravel core (one level above public/)
+    RewriteRule ^(\.env|\.git|composer\.(json|lock)|artisan)$ - [F,L]
+    RewriteRule ^(app|bootstrap|config|database|resources|routes|storage|vendor)(/|$) - [F,L]
+
+    # Everything else → public/ (internal; browser URL stays /dashboard not /public/dashboard)
+    RewriteCond %{REQUEST_URI} !^/public/
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>

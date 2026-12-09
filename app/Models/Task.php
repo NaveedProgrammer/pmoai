@@ -1,0 +1,58 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
+
+class Task extends Model
+{
+    use SoftDeletes;
+
+    protected $fillable = [
+        'task_code', 'project_id', 'project_stage_id', 'title', 'description',
+        'assigned_user_id', 'priority', 'start_date', 'due_date',
+        'estimated_hours', 'actual_hours', 'weight', 'progress', 'status', 'blocker_reason',
+    ];
+
+    protected $casts = [
+        'start_date' => 'date',
+        'due_date' => 'date',
+        'estimated_hours' => 'decimal:2',
+        'actual_hours' => 'decimal:2',
+        'weight' => 'decimal:2',
+        'progress' => 'decimal:2',
+    ];
+
+    public function project(): BelongsTo
+    {
+        return $this->belongsTo(Project::class);
+    }
+
+    public function stage(): BelongsTo
+    {
+        return $this->belongsTo(ProjectStage::class, 'project_stage_id');
+    }
+
+    public function assignee(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'assigned_user_id');
+    }
+
+    public function comments(): HasMany
+    {
+        return $this->hasMany(TaskComment::class);
+    }
+
+    public function dependencies(): HasMany
+    {
+        return $this->hasMany(TaskDependency::class);
+    }
+
+    public function isOverdue(): bool
+    {
+        return $this->due_date && $this->due_date->isPast() && $this->status !== 'Completed';
+    }
+}
