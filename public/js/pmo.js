@@ -206,7 +206,7 @@
                     const r = xhr.responseJSON;
                     appendBubble(
                         'assistant',
-                        r && r.reply ? r.reply : (r && r.error ? r.error : 'Could not reach AI. Check GROQ_API_KEY or try again.')
+                        r && r.reply ? r.reply : (r && r.error ? r.error : 'Could not reach AI. Check the API key in .env or try again.')
                     );
                 })
                 .always(function () {

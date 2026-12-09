@@ -7,14 +7,16 @@ use App\Models\Permission;
 use App\Models\Role;
 use App\Models\StageTemplate;
 use App\Models\User;
+use App\Services\AiProviderService;
 use App\Services\GroqRateLimitService;
 use App\Services\SettingsService;
 use App\Support\PmoPermissions;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Crypt;
 
 class SettingController extends Controller
 {
-    public function index(SettingsService $settings)
+    public function index(SettingsService $settings, AiProviderService $ai)
     {
         $user = auth()->user();
         if (! $user->canManageSettings() && ! $user->canManageUsers() && ! $user->hasPermission(PmoPermissions::MANAGE_ROLES)) {
@@ -24,8 +26,13 @@ class SettingController extends Controller
         $weights = $settings->priorityWeights();
         $stages = StageTemplate::orderBy('sort_order')->get();
         $aiRuns = AiAnalysisRun::latest()->limit(15)->get();
-        $key = (string) config('services.groq.api_key');
-        $maskedKey = $key !== '' ? '••••••••'.substr($key, -4) : 'Not set';
+        $groqKey = trim((string) config('services.groq.api_key'));
+        $openAiKey = $ai->openAiKey();
+        $maskedKey = $groqKey !== '' ? '••••••••'.substr($groqKey, -4) : 'Not set';
+        $maskedGroqKey = $maskedKey;
+        $maskedOpenAiKey = $openAiKey !== '' ? '••••••••'.substr($openAiKey, -4) : 'Not set';
+        $savedSettings = $settings->all();
+        unset($savedSettings['openai_api_key']);
 
         $users = User::with('assignedRole')->latest()->paginate(15, ['*'], 'users_page');
         $roles = Role::with('permissions')->withCount('users')->orderBy('name')->get();
@@ -35,11 +42,15 @@ class SettingController extends Controller
         $groqRateLimit = app(GroqRateLimitService::class);
 
         return view('settings.index', [
-            'settings' => $settings->all(),
+            'settings' => $savedSettings,
             'weights' => $weights,
             'stages' => $stages,
             'aiRuns' => $aiRuns,
             'maskedKey' => $maskedKey,
+            'maskedGroqKey' => $maskedGroqKey,
+            'maskedOpenAiKey' => $maskedOpenAiKey,
+            'aiProvider' => $ai->provider(),
+            'aiModel' => $ai->model(),
             'users' => $users,
             'roles' => $roles,
             'permissions' => $permissions,
@@ -95,14 +106,37 @@ class SettingController extends Controller
         $data = $request->validate([
             'ai_auto_analysis' => 'nullable|boolean',
             'ai_analysis_interval' => 'required|integer|min:5',
-            'groq_model' => 'required|string|max:128',
+            'ai_provider' => 'required|in:groq,openai',
+            'groq_model' => 'nullable|string|max:128',
+            'openai_api_key' => 'nullable|string|max:500',
         ]);
+
+        $groqModel = trim((string) ($data['groq_model'] ?? ''));
+        if ($data['ai_provider'] === 'groq' && $groqModel === '') {
+            return back()->withInput()->with('error', 'Enter a Groq model, or switch the provider to OpenAI.');
+        }
 
         $settings->set('ai_auto_analysis', $request->boolean('ai_auto_analysis') ? '1' : '0', 'bool', 'ai');
         $settings->set('ai_analysis_interval', (string) $data['ai_analysis_interval'], 'int', 'ai');
-        $settings->set('groq_model', $data['groq_model'], 'string', 'ai');
+        $settings->set('ai_provider', $data['ai_provider'], 'string', 'ai');
+        if ($groqModel !== '') {
+            $settings->set('groq_model', $groqModel, 'string', 'ai');
+        }
 
-        return back()->with('success', 'AI settings saved. Model changes apply via GROQ_MODEL in .env or override here.');
+        $openAiKey = trim((string) $request->input('openai_api_key', ''));
+        if ($openAiKey !== '') {
+            $settings->set('openai_api_key', Crypt::encryptString($openAiKey), 'string', 'ai');
+        }
+
+        if ($data['ai_provider'] === 'openai') {
+            $message = app(AiProviderService::class)->openAiKey() !== ''
+                ? 'AI settings saved. The whole project now uses OpenAI gpt-4o.'
+                : 'OpenAI is selected, but no API key is saved yet. Paste it in the OpenAI API key field and save again.';
+
+            return back()->with('success', $message);
+        }
+
+        return back()->with('success', 'AI settings saved. The project uses Groq.');
     }
 
     public function storeStage(Request $request)

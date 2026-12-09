@@ -99,9 +99,17 @@ class TaskController extends Controller
             'project_stage_id' => 'nullable|exists:project_stages,id',
         ]);
 
+        $completedNow = $data['status'] === 'Completed' && $task->status !== 'Completed';
         $task->update($data);
         $project = $task->project;
         $this->progress->recalculate($project);
+
+        if ($completedNow) {
+            $health = $this->activity->logAndRefreshHealth(auth()->id(), 'task_updated', $project, $task, 'Task completed');
+
+            return ProjectTabRedirect::afterProjectAction($project, $request, ['success' => 'Task completed. Health is now '.$health.'.']);
+        }
+
         $this->activity->logAndScheduleAi(auth()->id(), 'task_updated', $project, $task, 'Task updated');
 
         return ProjectTabRedirect::afterProjectAction($project, $request, ['success' => 'Task updated.']);
@@ -118,9 +126,17 @@ class TaskController extends Controller
         if ($data['status'] === 'Completed' && ! isset($data['progress'])) {
             $data['progress'] = 100;
         }
+        $completedNow = $data['status'] === 'Completed' && $task->status !== 'Completed';
         $task->update(array_filter($data, fn ($v) => $v !== null));
         $project = $task->project;
         $this->progress->recalculate($project);
+
+        if ($completedNow) {
+            $health = $this->activity->logAndRefreshHealth(auth()->id(), 'task_updated', $project, $task, 'Task status: Completed');
+
+            return ProjectTabRedirect::afterProjectAction($project, $request, ['success' => 'Task completed. Health is now '.$health.'.']);
+        }
+
         $this->activity->logAndScheduleAi(auth()->id(), 'task_updated', $project, $task, 'Task status: '.$data['status']);
 
         return ProjectTabRedirect::afterProjectAction($project, $request, ['success' => 'Task status updated.']);

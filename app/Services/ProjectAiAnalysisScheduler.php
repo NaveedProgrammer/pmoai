@@ -8,7 +8,10 @@ use Illuminate\Support\Facades\Cache;
 
 class ProjectAiAnalysisScheduler
 {
-    public function __construct(private GroqRateLimitService $groqRateLimit) {}
+    public function __construct(
+        private GroqRateLimitService $groqRateLimit,
+        private AiProviderService $aiProvider,
+    ) {}
 
     public function schedule(Project $project, string $trigger, ?int $userId = null): void
     {
@@ -16,7 +19,7 @@ class ProjectAiAnalysisScheduler
             return;
         }
 
-        if ($this->groqRateLimit->isBlocked()) {
+        if ($this->aiProvider->usesGroqLimits() && $this->groqRateLimit->isBlocked()) {
             $project->update(['ai_analysis_pending' => false]);
 
             return;

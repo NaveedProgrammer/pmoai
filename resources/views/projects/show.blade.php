@@ -16,7 +16,12 @@
     'subtitle' => $project->portfolio?->name.' · '.$project->status.' · PM: '.($project->projectManager?->name ?? '—'),
     'actions' => $projectHeaderActions,
 ])
-<p class="pmo-project-hint mb-3"><i class="bi bi-lightbulb"></i> Use <strong>Tasks</strong> and <strong>Budget &amp; risks</strong> to clear blockers · <strong>AI check</strong> refreshes outlook · Project chat <i class="bi bi-chat-dots-fill"></i> stays on this project only.</p>
+<div class="pmo-next-steps mb-3">
+    <button type="button" class="pmo-next-step" data-open-tab="tasks"><i class="bi bi-check2-circle"></i> Update tasks</button>
+    <button type="button" class="pmo-next-step" data-open-tab="money"><i class="bi bi-shield-exclamation"></i> Review risks</button>
+    <button type="button" class="pmo-next-step" data-open-tab="overview"><i class="bi bi-card-text"></i> Project details</button>
+    <button type="button" class="pmo-next-step" data-open-tab="ai"><i class="bi bi-stars"></i> AI brief</button>
+</div>
 @php
     $aiBrief = $project->latestAiAnalysis;
     $aiTemporal = $aiBrief?->temporal_insights ?? [];
@@ -35,7 +40,7 @@
         <span class="ai-pill ai-pill--glow"><i class="bi bi-stars"></i> AI project brief</span>
         <section class="d-flex flex-wrap gap-1">
             <span class="badge text-bg-light border">Future risk: <strong>{{ $aiBrief->risk_level }}</strong></span>
-            <span class="pmo-badge badge-health-default">{{ $aiBrief->project_health }}</span>
+            @include('partials.project-health-badge', ['project' => $project])
             @if($aiBrief->requires_attention && !in_array($project->status, ['Completed', 'Cancelled'], true))<span class="badge text-bg-warning">Needs attention</span>@endif
         </section>
     </section>
@@ -115,39 +120,53 @@
 </aside>
 
 <section class="row g-2 g-md-3 mb-4 pmo-project-kpis">
-    <section class="col-6 col-md-4 col-xl-2">
+    <section class="col-6 col-md-3">
         <article class="pmo-project-kpi">
             <span class="pmo-project-kpi__label">Progress</span>
             <span class="pmo-project-kpi__value">{{ number_format($project->progress, 1) }}%</span>
             <div class="pmo-progress" role="progressbar" aria-valuenow="{{ (float) $project->progress }}" aria-valuemin="0" aria-valuemax="100"><span style="width:{{ min(100, max(0, (float) $project->progress)) }}%"></span></div>
         </article>
     </section>
-    <section class="col-6 col-md-4 col-xl-2">
+    <section class="col-6 col-md-3">
         <article class="pmo-project-kpi">
             <span class="pmo-project-kpi__label">Health</span>
             <span class="pmo-project-kpi__badge">@include('partials.project-health-badge', ['project' => $project])</span>
         </article>
     </section>
-    <section class="col-6 col-md-4 col-xl-2">
+    <section class="col-6 col-md-3">
+        <article class="pmo-project-kpi" data-kpi="status">
+            <span class="pmo-project-kpi__label">Status</span>
+            <span class="pmo-project-kpi__badge">@include('partials.project-status-badge', ['project' => $project])</span>
+            <span class="pmo-project-kpi__hint">Selected status</span>
+        </article>
+    </section>
+    <section class="col-6 col-md-3">
+        <article class="pmo-project-kpi" data-kpi="importance">
+            <span class="pmo-project-kpi__label">Importance</span>
+            <span class="pmo-project-kpi__badge">@include('partials.project-importance-badge', ['project' => $project])</span>
+            <span class="pmo-project-kpi__hint">Selected importance</span>
+        </article>
+    </section>
+    <section class="col-6 col-md-3">
         <article class="pmo-project-kpi @if($project->isOverPlannedBudget()) pmo-project-kpi--warn @endif">
             <span class="pmo-project-kpi__label">Budget used</span>
             <span class="pmo-project-kpi__value @if($project->isOverPlannedBudget()) text-danger @endif">{{ $project->budgetUtilization() }}%</span>
             @if($project->isOverPlannedBudget())<span class="pmo-project-kpi__hint text-danger">Over plan</span>@endif
         </article>
     </section>
-    <section class="col-6 col-md-4 col-xl-2">
+    <section class="col-6 col-md-3">
         <article class="pmo-project-kpi">
             <span class="pmo-project-kpi__label">Stage</span>
             <span class="pmo-project-kpi__value pmo-project-kpi__value--text">{{ $project->current_stage }}</span>
         </article>
     </section>
-    <section class="col-6 col-md-4 col-xl-2">
+    <section class="col-6 col-md-3">
         <article class="pmo-project-kpi">
             <span class="pmo-project-kpi__label">Tasks</span>
             <span class="pmo-project-kpi__value">{{ $project->tasks->count() }}</span>
         </article>
     </section>
-    <section class="col-6 col-md-4 col-xl-2">
+    <section class="col-6 col-md-3">
         <article class="pmo-project-kpi">
             <span class="pmo-project-kpi__label">Open risks</span>
             <span class="pmo-project-kpi__value">{{ $project->risks->whereIn('status',['Open','In Progress'])->count() }}</span>
@@ -538,7 +557,7 @@
                             <p class="small mb-1 text-muted"><strong>Understanding:</strong> {{ $temporal['understanding'] }}</p>
                         @endif
                         <p class="small mb-1">{{ $temporal['current'] ?? ($latestAi->priority_reason ?: $latestAi->analysis) }}</p>
-                        <p class="small mb-0 text-muted">Health: <strong>{{ $latestAi->project_health }}</strong> · Risk: <strong>{{ $latestAi->risk_level }}</strong>
+                        <p class="small mb-0 text-muted">Health: <strong>{{ $project->effectiveHealth() }}</strong> · Risk: <strong>{{ $latestAi->risk_level }}</strong>
                             @if($latestAi->priority_rank) · Portfolio rank #{{ $latestAi->priority_rank }}@endif
                         </p>
                     </section>
@@ -564,6 +583,19 @@
                 </section>
             @endif
             @include('partials.project-stage-playbook', ['phaseGuidance' => $phaseGuidance, 'project' => $project])
+            @if(is_array($temporal['suggested_risks'] ?? null) && count($temporal['suggested_risks']))
+                <section class="pmo-card p-3 mb-3">
+                    <p class="small fw-semibold mb-1">Suggested risks</p>
+                    <p class="small text-muted mb-2">Not added to the risk register. These are watch-items, including later phases such as Testing and Review. Add one yourself only if you want to track it.</p>
+                    <ul class="small mb-0 ps-3">
+                        @foreach($temporal['suggested_risks'] as $suggestion)
+                            @if(is_array($suggestion) && !empty($suggestion['title']))
+                                <li class="mb-1"><strong>{{ $suggestion['title'] }}</strong>@if(!empty($suggestion['severity'])) <span class="text-muted">({{ $suggestion['severity'] }})</span>@endif @if(!empty($suggestion['reason'])) — {{ $suggestion['reason'] }}@endif</li>
+                            @endif
+                        @endforeach
+                    </ul>
+                </section>
+            @endif
             @if($latestAi->recommended_actions)
                 <section class="pmo-card p-3 mb-3">
                     <p class="small fw-semibold mb-1">Recommended actions</p>
@@ -591,7 +623,7 @@
                 </section>
             @endif
         @else
-            <p class="text-muted small">Add tasks or update the project — AI will refresh automatically when <code>GROQ_API_KEY</code> is set, or tap <strong>AI check</strong> for a full portfolio analysis.</p>
+            <p class="text-muted small">Add tasks or update the project — AI will refresh automatically when <code>{{ $pmoAiKeyName ?? 'GROQ_API_KEY' }}</code> is set, or tap <strong>AI check</strong> for a full portfolio analysis.</p>
         @endif
         <section class="pmo-card p-3 border-primary border-opacity-25">
             <p class="small mb-2"><i class="bi bi-chat-dots me-1"></i><strong>Project AI chat</strong> opens from the chat button at the bottom-right. Answers are limited to <strong>{{ $project->project_code }}</strong> only.</p>
@@ -663,6 +695,16 @@
             window.history.replaceState({}, '', url);
             syncProjectReturnTab(slug);
         }
+
+        document.querySelectorAll('[data-open-tab]').forEach(function (chip) {
+            chip.addEventListener('click', function () {
+                const target = tabNav.querySelector('[data-project-tab="' + chip.dataset.openTab + '"]');
+                if (target) {
+                    bootstrap.Tab.getOrCreateInstance(target).show();
+                    tabRoot.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+            });
+        });
 
         tabNav.addEventListener('shown.bs.tab', function (event) {
             const btn = event.target;

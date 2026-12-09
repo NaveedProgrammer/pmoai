@@ -85,7 +85,7 @@
         <div class="row g-3 g-md-0 landing-stats__row">
             @foreach([
                 ['Projects, tasks & stages', 'End-to-end delivery tracking'],
-                ['Groq-powered analysis', 'Rankings & executive brief'],
+                ['AI-powered analysis', 'Rankings & executive brief'],
                 ['Budget & risk signals', 'Spend, variance & issues'],
                 ['Print-ready reports', 'Portfolio & completion PDFs'],
             ] as $stat)
@@ -171,7 +171,7 @@
                     @foreach([
                         ['Capture portfolio truth', 'Projects, stages, tasks, budgets, risks, resources, and dependencies in one system.'],
                         ['Score & structure', 'Progress, utilization, and rule-based priority scores computed in the application.'],
-                        ['Analyze with AI', 'Groq-powered portfolio runs produce rankings, health, and executive summaries.'],
+                        ['Analyze with AI', 'AI portfolio runs produce rankings, health, and executive summaries.'],
                         ['Act & report', 'Resolve risks, update delivery, run reports, and print completion packs for sign-off.'],
                     ] as $i => $step)
                     <li class="landing-step">

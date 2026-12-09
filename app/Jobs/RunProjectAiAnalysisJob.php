@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Http\Controllers\AIAnalysisController;
 use App\Models\Project;
+use App\Services\AiProviderService;
 use App\Services\GroqRateLimitService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -23,11 +24,11 @@ class RunProjectAiAnalysisJob implements ShouldQueue
 
     public function __construct(public int $projectId) {}
 
-    public function handle(AIAnalysisController $ai, GroqRateLimitService $groqRateLimit): void
+    public function handle(AIAnalysisController $ai, GroqRateLimitService $groqRateLimit, AiProviderService $aiProvider): void
     {
         Cache::forget('pmo_ai_dispatch_lock:'.$this->projectId);
 
-        if ($groqRateLimit->isBlocked()) {
+        if ($aiProvider->usesGroqLimits() && $groqRateLimit->isBlocked()) {
             Project::where('id', $this->projectId)->update(['ai_analysis_pending' => false]);
 
             return;
@@ -42,8 +43,8 @@ class RunProjectAiAnalysisJob implements ShouldQueue
             return;
         }
 
-        if (! config('services.groq.api_key')) {
-            Log::info('Project AI refresh skipped: no GROQ_API_KEY', ['project_id' => $this->projectId]);
+        if (! $aiProvider->hasApiKey()) {
+            Log::info('Project AI refresh skipped: '.$aiProvider->keyEnvName().' is not set', ['project_id' => $this->projectId]);
 
             return;
         }

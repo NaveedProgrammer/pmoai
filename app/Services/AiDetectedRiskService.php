@@ -15,7 +15,8 @@ class AiDetectedRiskService
     }
 
     /**
-     * After resolving or editing a risk, AI should advise only — not insert new risk rows.
+     * Completing a task or resolving a risk must not insert new risk rows.
+     * Other runs may create a row only when the suggestion is a current problem.
      */
     public function shouldPersistRiskRecords(string $trigger): bool
     {
@@ -23,11 +24,92 @@ class AiDetectedRiskService
             return false;
         }
 
-        if (in_array($trigger, ['risk_resolved', 'risk_updated'], true)) {
+        if (in_array($trigger, ['risk_resolved', 'risk_updated', 'task_updated', 'task_created', 'task_completed'], true)) {
             return false;
         }
 
         return true;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  array<int, string>  $changes
+     * @return array{create: array<int, array<string, mixed>>, suggest: array<int, array<string, mixed>>}
+     */
+    public function outcomeForAnalysis(Project $project, array $data, array $changes, string $trigger, bool $isIntake): array
+    {
+        $suggestions = $this->collectSuggestions($data);
+        if ($suggestions === [] && $this->shouldPersistRiskRecords($trigger)) {
+            $suggestions = $this->inferFromAnalysis($project, $data, $changes);
+        }
+        if ($isIntake && trim((string) $project->description) === '') {
+            $suggestions[] = [
+                'title' => 'Project scope not documented',
+                'reason' => 'No description was provided at creation; AI cannot fully assess intent or future risks.',
+                'severity' => 'Medium',
+                'type' => 'Risk',
+                'mitigation_action' => 'Add a clear project description on the Overview tab.',
+            ];
+        }
+
+        $split = $this->splitSuggestions($project, $suggestions);
+        if (! $this->shouldPersistRiskRecords($trigger)) {
+            return [
+                'create' => [],
+                'suggest' => array_values(array_merge($split['suggest'], $split['create'])),
+            ];
+        }
+
+        return $split;
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $suggestions
+     * @return array{create: array<int, array<string, mixed>>, suggest: array<int, array<string, mixed>>}
+     */
+    public function splitSuggestions(Project $project, array $suggestions): array
+    {
+        $create = [];
+        $suggest = [];
+        foreach ($suggestions as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+            $title = trim((string) ($item['title'] ?? $item['risk'] ?? ''));
+            if ($title === '') {
+                continue;
+            }
+            $item['title'] = $title;
+            if ($this->isNeededNow($project, $item)) {
+                $create[] = $item;
+            } else {
+                $suggest[] = $item;
+            }
+        }
+
+        return ['create' => $create, 'suggest' => $suggest];
+    }
+
+    /**
+     * Create a register row only for a problem happening in the current phase.
+     * Later-phase watch items (Testing, Review, Closure while still in Execution) stay suggestions.
+     *
+     * @param  array<string, mixed>  $item
+     */
+    public function isNeededNow(Project $project, array $item): bool
+    {
+        if (array_key_exists('needed', $item) && $item['needed'] !== null && ! filter_var($item['needed'], FILTER_VALIDATE_BOOL)) {
+            return false;
+        }
+
+        $title = trim((string) ($item['title'] ?? ''));
+        $reason = trim((string) ($item['reason'] ?? $item['description'] ?? ''));
+        $blob = strtolower($title.' '.$reason);
+        if ($title === '' || $this->isLaterPhaseWatchItem($project, $blob)) {
+            return false;
+        }
+
+        return $this->hasCurrentDeliverySignal($blob);
     }
 
     /**
@@ -162,34 +244,13 @@ class AiDetectedRiskService
         $suggestions = [];
         $known = $this->knownRiskTitleIndex($project);
 
-        foreach ($changesDetected as $change) {
-            if (! is_string($change) || trim($change) === '') {
-                continue;
-            }
-            $lower = strtolower($change);
-            if (! $this->looksLikeRiskSignal($lower)) {
-                continue;
-            }
-            $title = Str::limit($change, 120);
-            $norm = $this->normalizeTitle($title);
-            if (isset($known[$norm])) {
-                continue;
-            }
-            $suggestions[] = [
-                'title' => $title,
-                'reason' => 'Detected from recent project activity: '.$change,
-                'severity' => str_contains($lower, 'block') || str_contains($lower, 'deadline') ? 'High' : 'Medium',
-                'type' => 'Risk',
-            ];
-        }
-
         $budgetTitle = 'Budget utilization elevated';
         $budgetNorm = $this->normalizeTitle($budgetTitle);
         if (! isset($known[$budgetNorm])
             && (float) $project->budgetUtilization() >= (float) config('services.groq.risk_budget_threshold', 85)) {
             $suggestions[] = [
                 'title' => $budgetTitle,
-                'reason' => 'Actual spend is at '.$project->budgetUtilization().'% of the estimated budget.',
+                'reason' => 'Actual spend is at '.$project->budgetUtilization().'% of the estimated budget. This is a current budget utilization problem.',
                 'severity' => $project->budgetUtilization() >= 100 ? 'High' : 'Medium',
                 'type' => 'Risk',
                 'mitigation_action' => 'Review expense breakdown and adjust forecast or scope.',
@@ -208,18 +269,119 @@ class AiDetectedRiskService
             ];
         }
 
-        if (in_array($data['risk_level'] ?? '', ['High', 'Critical'], true)
-            && ! empty($data['priority_reason'])
-            && ! isset($known[$this->normalizeTitle((string) $data['priority_reason'])])) {
-            $suggestions[] = [
-                'title' => Str::limit((string) $data['priority_reason'], 120),
-                'reason' => (string) ($data['analysis'] ?? $data['priority_reason']),
-                'severity' => ($data['risk_level'] === 'Critical') ? 'Critical' : 'High',
-                'type' => 'Risk',
-            ];
+        return $suggestions;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<int, array<string, mixed>>
+     */
+    public function collectSuggestions(array $data): array
+    {
+        $suggestions = [];
+        foreach (['suggested_risks', 'future_risks'] as $key) {
+            if (! is_array($data[$key] ?? null)) {
+                continue;
+            }
+            foreach ($data[$key] as $item) {
+                if (! is_array($item)) {
+                    continue;
+                }
+                $title = trim((string) ($item['title'] ?? $item['risk'] ?? ''));
+                if ($title === '') {
+                    continue;
+                }
+                $suggestions[] = [
+                    'title' => $title,
+                    'reason' => trim((string) ($item['reason'] ?? $item['description'] ?? '')),
+                    'severity' => $item['severity'] ?? 'Medium',
+                    'type' => $item['type'] ?? 'Risk',
+                    'mitigation_action' => $item['mitigation_action'] ?? null,
+                    'needed' => $item['needed'] ?? null,
+                ];
+            }
         }
 
-        return $suggestions;
+        $seen = [];
+        $unique = [];
+        foreach ($suggestions as $item) {
+            $norm = $this->normalizeTitle($item['title']);
+            if ($norm === '' || isset($seen[$norm])) {
+                continue;
+            }
+            $seen[$norm] = true;
+            $unique[] = $item;
+        }
+
+        return $unique;
+    }
+
+    public function isLaterPhaseWatchItem(Project $project, string $blob): bool
+    {
+        $blob = strtolower($blob);
+        foreach ($this->laterPhaseNames($project) as $name) {
+            $lower = strtolower($name);
+            if ($lower !== '' && str_contains($blob, $lower)) {
+                return true;
+            }
+            foreach (preg_split('/[^a-z0-9]+/', $lower) ?: [] as $word) {
+                if (in_array($word, ['testing', 'uat', 'closure', 'closing', 'monitoring'], true) && str_contains($blob, $word)) {
+                    return true;
+                }
+            }
+        }
+
+        $current = strtolower((string) $project->current_stage);
+        $stillBeforeTest = ! str_contains($current, 'test')
+            && ! str_contains($current, 'review')
+            && ! str_contains($current, 'closure')
+            && ! str_contains($current, 'closing')
+            && ! str_contains($current, 'monitor');
+        if ($stillBeforeTest) {
+            foreach (['testing', 'test phase', 'uat', 'user acceptance', 'closure', 'closing stage', 'defect leakage', 'sign-off', 'sign off'] as $word) {
+                if (str_contains($blob, $word)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @return list<string>
+     */
+    protected function laterPhaseNames(Project $project): array
+    {
+        $project->loadMissing('stages');
+        $current = strtolower(trim((string) $project->current_stage));
+        $names = [];
+        $passed = $current === '';
+        foreach ($project->stages->sortBy('sort_order') as $stage) {
+            $name = trim((string) $stage->name);
+            if (! $passed) {
+                if (strtolower($name) === $current) {
+                    $passed = true;
+                }
+                continue;
+            }
+            if ($name !== '') {
+                $names[] = $name;
+            }
+        }
+
+        return $names;
+    }
+
+    protected function hasCurrentDeliverySignal(string $blob): bool
+    {
+        foreach (['blocked', 'blocker', 'overdue', 'overrun', 'over budget', 'budget utilization', 'missed deadline', 'behind schedule', 'cannot proceed'] as $word) {
+            if (str_contains($blob, $word)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -255,17 +417,6 @@ class AiDetectedRiskService
                 continue;
             }
             if ($this->normalizeTitle($risk->title) === $normalizedTitle) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    protected function looksLikeRiskSignal(string $lower): bool
-    {
-        foreach (['block', 'delay', 'overdue', 'budget', 'dependency', 'resource', 'scope', 'quality', 'risk'] as $word) {
-            if (str_contains($lower, $word)) {
                 return true;
             }
         }

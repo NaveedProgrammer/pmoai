@@ -4,7 +4,7 @@
 @section('content')
 @include('partials.page-header', [
     'title' => 'Good '.(now()->hour < 12 ? 'morning' : (now()->hour < 17 ? 'afternoon' : 'evening')).', '.explode(' ', auth()->user()->name)[0],
-    'subtitle' => 'Start here: see who needs attention, then open that project or ask the chat assistant',
+    'subtitle' => 'Check what needs attention, then open the project.',
     'actions' => '<a href="'.route('help.index').'" class="btn btn-light border btn-sm"><i class="bi bi-question-circle me-1"></i>Guide</a><form method="post" action="'.route('ai.run').'" class="d-inline">'.csrf_field().'<button class="btn btn-primary btn-sm" type="submit" data-bs-toggle="tooltip" title="Re-rank all projects and refresh predictions"><i class="bi bi-stars me-1"></i>Run AI Analysis</button></form>',
 ])
 
@@ -60,7 +60,7 @@
                     </div>
                 @endif
             @else
-                <p class="ai-insight-lead text-muted mb-3">Configure <code>GROQ_API_KEY</code> and run <strong>AI Analysis</strong> for live executive summary and rankings.</p>
+                <p class="ai-insight-lead text-muted mb-3">Configure <code>{{ $pmoAiKeyName ?? 'GROQ_API_KEY' }}</code> and run <strong>AI Analysis</strong> for live executive summary and rankings.</p>
             @endif
             <section class="row g-2 g-md-3">
                 <section class="col-md-6">

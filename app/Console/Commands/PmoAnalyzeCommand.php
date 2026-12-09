@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Http\Controllers\AIAnalysisController;
 use App\Models\Project;
+use App\Services\AiProviderService;
 use App\Services\SettingsService;
 use Illuminate\Console\Command;
 
@@ -13,10 +14,10 @@ class PmoAnalyzeCommand extends Command
 
     protected $description = 'Run PMO portfolio AI analysis for pending or scheduled updates';
 
-    public function handle(AIAnalysisController $ai, SettingsService $settings): int
+    public function handle(AIAnalysisController $ai, SettingsService $settings, AiProviderService $provider): int
     {
-        if (! config('services.groq.api_key')) {
-            $this->warn('GROQ_API_KEY is not configured.');
+        if (! $provider->hasApiKey()) {
+            $this->warn($provider->missingKeyMessage());
 
             return self::FAILURE;
         }

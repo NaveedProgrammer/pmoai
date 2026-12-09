@@ -3,8 +3,10 @@
 namespace App\Providers;
 
 use App\Models\PmoNotification;
+use App\Services\AiProviderService;
 use App\Services\SettingsService;
 use App\Support\PmoConstants;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 
@@ -23,12 +25,19 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Paginator::useBootstrapFive();
+
         $settings = app(SettingsService::class);
+        $ai = app(AiProviderService::class);
         View::share([
             'pmoAppName' => $settings->appName(),
             'pmoCompanyName' => $settings->companyName(),
             'pmoCurrency' => $settings->currency(),
             'pmoRoles' => PmoConstants::class,
+            'pmoAiProvider' => $ai->provider(),
+            'pmoAiProviderLabel' => $ai->label(),
+            'pmoAiModel' => $ai->model(),
+            'pmoAiKeyName' => $ai->keyEnvName(),
         ]);
 
         View::composer('layouts.app', function ($view) {

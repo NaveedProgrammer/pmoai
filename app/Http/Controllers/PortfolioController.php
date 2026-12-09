@@ -14,9 +14,9 @@ class PortfolioController extends Controller
 {
     public function __construct(private ActivityLogService $activity) {}
 
-    public function index(Request $request, AIAnalysisController $ai)
+    public function index(Request $request)
     {
-        $query = Portfolio::with('manager')->withCount('projects');
+        $query = Portfolio::with(['manager', 'projects' => fn ($q) => $q->orderBy('name')]);
         if ($request->filled('search')) {
             $s = $request->search;
             $query->where(function ($q) use ($s) {
@@ -24,11 +24,9 @@ class PortfolioController extends Controller
             });
         }
         $portfolios = $query->latest()->paginate(12)->withQueryString();
+        $jumpProjects = Project::query()->orderBy('name')->get(['id', 'name']);
 
-        $rankings = $ai->latestProjectRankings();
-        $rankingsByPortfolio = $rankings->groupBy(fn ($row) => (int) ($row->project?->portfolio_id ?? 0));
-
-        return view('portfolios.index', compact('portfolios', 'rankings', 'rankingsByPortfolio'));
+        return view('portfolios.index', compact('portfolios', 'jumpProjects'));
     }
 
     public function store(Request $request)
@@ -54,7 +52,7 @@ class PortfolioController extends Controller
     {
         $portfolio->load(['manager', 'projects.projectManager', 'projects.latestAiAnalysis', 'projects.risks']);
         $analysis = $ai->latestPortfolioAnalysis($portfolio->id);
-        $rankings = $ai->latestProjectRankings()->filter(fn ($r) => $r->project?->portfolio_id === $portfolio->id);
+        $rankings = $ai->rankingsForPortfolio($portfolio->id);
 
         $stats = [
             'total' => $portfolio->projects->count(),

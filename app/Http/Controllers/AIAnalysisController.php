@@ -11,6 +11,7 @@ use App\Models\Portfolio;
 use App\Models\Project;
 use App\Models\Task;
 use App\Services\AiDetectedRiskService;
+use App\Services\AiProviderService;
 use App\Services\GroqRateLimitService;
 use App\Services\ProjectHealthService;
 use App\Services\NotificationService;
@@ -36,19 +37,20 @@ class AIAnalysisController extends Controller
         private AiDetectedRiskService $aiRisks,
         private GroqRateLimitService $groqRateLimit,
         private ProjectHealthService $projectHealth,
+        private AiProviderService $aiProvider,
     ) {}
 
     public function run(Request $request)
     {
         if (! $this->hasApiKey()) {
-            return back()->with('error', 'Groq API key is not configured. Add GROQ_API_KEY to your .env file.');
+            return back()->with('error', $this->aiProvider->missingKeyMessage());
         }
 
         if (AiAnalysisRun::isRunning()) {
             return back()->with('warning', 'AI analysis is already in progress.');
         }
 
-        if ($blocked = $this->groqRateLimit->assertCanCall()) {
+        if ($this->aiProvider->usesGroqLimits() && ($blocked = $this->groqRateLimit->assertCanCall())) {
             return back()->with('error', $blocked);
         }
 
@@ -66,7 +68,7 @@ class AIAnalysisController extends Controller
         $this->authorizeProject($project);
 
         if (! $this->hasApiKey()) {
-            return ProjectTabRedirect::afterProjectAction($project, $request, ['error' => 'Groq API key is not configured.']);
+            return ProjectTabRedirect::afterProjectAction($project, $request, ['error' => $this->aiProvider->missingKeyMessage()]);
         }
 
         $run = $this->executePortfolioAnalysis('project_detail', auth()->id(), $project->portfolio_id, [$project->id]);
@@ -81,13 +83,15 @@ class AIAnalysisController extends Controller
     public function runPortfolio(Portfolio $portfolio)
     {
         if (! $this->hasApiKey()) {
-            return back()->with('error', 'Groq API key is not configured.');
+            return back()->with('error', $this->aiProvider->missingKeyMessage());
         }
 
         $run = $this->executePortfolioAnalysis('portfolio_detail', auth()->id(), $portfolio->id);
 
         if ($run['success']) {
-            return back()->with('success', 'Portfolio analysis completed.');
+            return redirect()
+                ->route('portfolios.show', $portfolio)
+                ->with('success', 'Portfolio analyzed. The project to complete first is shown at the top, with the reason and the same detail as a project analysis.');
         }
 
         return back()->with('error', $run['message'] ?? 'Analysis failed.');
@@ -96,18 +100,18 @@ class AIAnalysisController extends Controller
     public function testConnection(): JsonResponse
     {
         if (! $this->hasApiKey()) {
-            return response()->json(['ok' => false, 'message' => 'API key missing'], 422);
+            return response()->json(['ok' => false, 'message' => $this->aiProvider->missingKeyMessage()], 422);
         }
 
         $response = $this->callGroq([
             ['role' => 'user', 'content' => 'Reply with JSON: {"status":"ok"}'],
         ], false, [
             'rate_tier' => GroqRateLimitService::TIER_LIGHT,
-            'max_tokens' => (int) config('services.groq.chat_max_tokens', 512),
+            'max_tokens' => $this->aiProvider->maxTokens('chat'),
         ]);
 
         if ($response['ok']) {
-            return response()->json(['ok' => true, 'message' => 'Connection successful.']);
+            return response()->json(['ok' => true, 'message' => $this->aiProvider->label().' connection successful ('.$this->aiProvider->model().').']);
         }
 
         return response()->json(['ok' => false, 'message' => $response['error']], 422);
@@ -177,14 +181,16 @@ class AIAnalysisController extends Controller
             .json_encode($requiredIds).".\n"
             ."Each project includes active_risks, resolved_risks, and phase_guidance. "
             ."Do not recreate risks that appear in resolved_risks. "
-            ."Use phase_guidance for stage recommendations and next-phase readiness.\n\n"
+            ."Use phase_guidance for stage recommendations and next-phase readiness.\n"
+            ."Decide which ONE project must be completed first. Put its id in top_priority_project_id, give it priority_rank 1, and explain why it comes before the others in priority_reason and executive_summary.\n"
+            ."For every project include past_summary, current_status, and future_outlook, plus stage, cost, resource, and dependency analysis.\n\n"
             .json_encode($payload, JSON_UNESCAPED_UNICODE);
 
         $groq = $this->callGroq([
             ['role' => 'system', 'content' => PmoConstants::systemPrompt()."\n\n".$this->portfolioResponseFormatHint()],
             ['role' => 'user', 'content' => $userContent],
         ], true, [
-            'max_tokens' => (int) config('services.groq.portfolio_max_tokens', 768),
+            'max_tokens' => $this->aiProvider->maxTokens('portfolio'),
         ]);
 
         if (! $groq['ok']) {
@@ -239,6 +245,12 @@ class AIAnalysisController extends Controller
                 'confidence' => $row['confidence'] ?? 'Medium',
                 'analysis' => $row['analysis'] ?? '',
                 'priority_reason' => $row['priority_reason'] ?? '',
+                'temporal_insights' => [
+                    'past' => (string) ($row['past_summary'] ?? ''),
+                    'current' => (string) ($row['current_status'] ?? ($row['analysis'] ?? '')),
+                    'future' => (string) ($row['future_outlook'] ?? ''),
+                ],
+                'change_trigger' => 'portfolio_analysis',
                 'stage_analysis' => $row['stage_analysis'] ?? '',
                 'costing_analysis' => $row['costing_analysis'] ?? '',
                 'resource_analysis' => $row['resource_analysis'] ?? '',
@@ -293,7 +305,10 @@ class AIAnalysisController extends Controller
 
             $projectModel = Project::with('risks')->find($pid);
             if ($projectModel) {
-                $riskSuggestions = $this->aiRisks->suggestionsFromAlerts($projectModel, $data['alerts'] ?? []);
+                $riskSuggestions = array_values(array_filter(
+                    $this->aiRisks->suggestionsFromAlerts($projectModel, $data['alerts'] ?? []),
+                    fn (array $item) => $this->aiRisks->isNeededNow($projectModel, $item)
+                ));
                 $risksAdded = $this->aiRisks->createFromSuggestions($projectModel, $riskSuggestions, $run->id);
                 if ($risksAdded > 0) {
                     $this->notifications->notifyProjectStakeholders($projectModel, [
@@ -401,7 +416,9 @@ class AIAnalysisController extends Controller
 
         $isIntake = in_array($trigger, ['project_created', 'project_intake'], true);
         $isStageChange = $trigger === 'stage_updated';
-        $guidanceOnly = ! $this->aiRisks->shouldPersistRiskRecords($trigger);
+        $isRiskFollowUp = in_array($trigger, ['risk_resolved', 'risk_updated'], true);
+        $isTaskChange = in_array($trigger, ['task_updated', 'task_created', 'task_completed'], true);
+        $guidanceOnly = $isRiskFollowUp;
 
         $run = AiAnalysisRun::create([
             'scope_type' => 'project',
@@ -417,25 +434,28 @@ class AIAnalysisController extends Controller
         if (! $this->hasApiKey()) {
             $run->update([
                 'status' => 'failed',
-                'error_message' => 'Groq API key is not configured.',
+                'error_message' => $this->aiProvider->missingKeyMessage(),
                 'completed_at' => now(),
             ]);
 
-            return ['success' => false, 'message' => 'Groq API key is not configured.', 'run_id' => $run->id];
+            return ['success' => false, 'message' => $this->aiProvider->missingKeyMessage(), 'run_id' => $run->id];
         }
 
         $userLead = $isIntake
             ? "New project intake — read project_description to understand scope, goals, and constraints.\n\n"
-            : ($guidanceOnly
-                ? "A risk was resolved or updated. Do NOT log new risks. Congratulate progress where appropriate and give clear follow-up next steps only.\n\n"
-                : ($isStageChange
-                    ? "A delivery STAGE was just changed (status, progress, blockers, or project current_stage). "
-                    ."Write stage_analysis and stage_playbook_summary for the PM: what changed, risks, and ordered next steps for the active phase.\n\n"
-                    : "Project activity refresh — compare past vs current data and outlook.\n\n"));
+            : ($isRiskFollowUp
+                ? "A risk was resolved or updated. Do NOT log new risks. Congratulate progress where appropriate and give clear follow-up next steps only. Later-phase concerns are suggestions, not new tickets.\n\n"
+                : ($isTaskChange
+                    ? "A task was completed or updated. Do NOT create new risks. You may suggest watch-items for a later phase, but set needed to false.\n\n"
+                    : ($isStageChange
+                        ? "A delivery STAGE was just changed (status, progress, blockers, or project current_stage). "
+                        ."Write stage_analysis and stage_playbook_summary for the PM: what changed, risks, and ordered next steps for the active phase. "
+                        ."Only mark a risk needed when it is happening in the current phase.\n\n"
+                        : "Project activity refresh — compare past vs current data and outlook. Suggest later-phase risks; only mark needed when a problem is happening now.\n\n")));
 
         $systemPrompt = match (true) {
             $isIntake => $this->projectIntakeSystemPrompt(),
-            $guidanceOnly => $this->projectRiskFollowUpSystemPrompt(),
+            $isRiskFollowUp => $this->projectRiskFollowUpSystemPrompt(),
             default => $this->projectActivitySystemPrompt(),
         };
 
@@ -445,7 +465,7 @@ class AIAnalysisController extends Controller
             ['role' => 'system', 'content' => $systemPrompt],
             ['role' => 'user', 'content' => $userContent],
         ], false, [
-            'max_tokens' => (int) config('services.groq.project_max_tokens', 768),
+            'max_tokens' => $this->aiProvider->maxTokens('project'),
         ]);
 
         if (! $groq['ok']) {
@@ -480,8 +500,15 @@ class AIAnalysisController extends Controller
             $changes = [];
         }
 
+        $riskOutcome = $this->aiRisks->outcomeForAnalysis($project, $data, $changes, $trigger, $isIntake);
+        $temporal['suggested_risks'] = array_map(fn (array $item) => [
+            'title' => (string) $item['title'],
+            'reason' => (string) ($item['reason'] ?? ''),
+            'severity' => (string) ($item['severity'] ?? 'Medium'),
+        ], $riskOutcome['suggest']);
+
         $recommendedActions = is_array($data['recommended_actions'] ?? null) ? $data['recommended_actions'] : [];
-        if ($guidanceOnly) {
+        if ($isRiskFollowUp || $isTaskChange) {
             $recommendedActions = $this->aiRisks->mergeAdvisoryFollowUps($data, $recommendedActions);
         }
         if ($playbookSummary !== '') {
@@ -584,44 +611,17 @@ class AIAnalysisController extends Controller
         }
 
         $risksAdded = 0;
-        if ($this->aiRisks->shouldPersistRiskRecords($trigger)) {
-            $suggestions = is_array($data['suggested_risks'] ?? null) ? $data['suggested_risks'] : [];
-            if ($suggestions === [] && is_array($data['future_risks'] ?? null)) {
-                foreach ($data['future_risks'] as $fr) {
-                    if (! is_array($fr)) {
-                        continue;
-                    }
-                    $suggestions[] = [
-                        'title' => $fr['title'] ?? $fr['risk'] ?? 'Future risk',
-                        'reason' => $fr['reason'] ?? $fr['description'] ?? 'Identified during project intake.',
-                        'severity' => $fr['severity'] ?? 'Medium',
-                        'type' => $fr['type'] ?? 'Risk',
-                        'mitigation_action' => $fr['mitigation_action'] ?? null,
-                    ];
-                }
-            }
-            if ($suggestions === []) {
-                $suggestions = $this->aiRisks->inferFromAnalysis($project, $data, $changes);
-            }
-            if ($isIntake && trim((string) $project->description) === '') {
-                $suggestions[] = [
-                    'title' => 'Project scope not documented',
-                    'reason' => 'No description was provided at creation; AI cannot fully assess intent or future risks.',
-                    'severity' => 'Medium',
-                    'type' => 'Risk',
-                    'mitigation_action' => 'Add a clear project description on the Overview tab.',
-                ];
-            }
-            $risksAdded = $this->aiRisks->createFromSuggestions($project, $suggestions, $run->id);
+        if ($riskOutcome['create'] !== []) {
+            $risksAdded = $this->aiRisks->createFromSuggestions($project, $riskOutcome['create'], $run->id);
             if ($risksAdded > 0) {
                 $this->notifications->notifyProjectStakeholders($project, [
                     'project_id' => $project->id,
                     'type' => 'AI Risk Detected',
                     'severity' => 'Medium',
                     'title' => $risksAdded.' new risk(s) added by AI',
-                    'message' => 'AI logged new items on Risks & Issues with reasons from the latest analysis.',
+                    'message' => 'AI logged a current delivery problem. Later-phase ideas stay as suggestions and were not added.',
                     'current_stage' => $project->current_stage,
-                    'recommended_action' => 'Review and update severity or status on the Risks page.',
+                    'recommended_action' => 'Review the new risk. Suggested items on the AI tab were not added to the register.',
                     'dedupe_key' => 'ai_risks_'.$project->id.'_'.$run->id,
                 ]);
             }
@@ -654,9 +654,10 @@ Return JSON only with these keys:
 - stage_playbook_summary (2–4 sentences: how to get off "Blocked" or advance from current phase to next_phase using only payload data)
 - missing_information (array of strings)
 - requires_attention (boolean)
-- suggested_risks (array of NEW potential future risks only — each object: title, reason, severity, type, mitigation_action)
-  NEVER duplicate titles in risk_register.active_risks or risk_register.resolved_risks. Resolved items stay resolved unless new evidence appears in recent_activities.
-  Max 4 suggested_risks per run. If risks were resolved, acknowledge in analysis instead of re-opening them.
+- suggested_risks (array, max 4). Each object: title, reason, severity, type, mitigation_action, needed (boolean).
+  Set needed to true ONLY when the problem is happening now in the current phase: a blocked task, overdue work, budget overrun, or a broken dependency, and it is not already in risk_register.
+  Set needed to false for later-phase watch items. If current_phase is Execution, Testing & Review or Closure risks are suggestions only (needed false) — for example defect leakage, UAT, or sign-off. Do not invent those as open risks.
+  NEVER duplicate titles in risk_register.active_risks or risk_register.resolved_risks. Completing a task or resolving a risk is not a reason to add a new risk. If nothing new is happening now, return suggested_risks as [] or only needed:false items.
 
 Base statements only on payload data. Do not invent facts. Use phase_guidance for stage-wise instructions.
 PROMPT;
@@ -674,11 +675,11 @@ Return JSON only with:
 - changes_detected, stage_analysis, costing_analysis, resource_analysis, dependency_analysis
 - recommended_actions (3–6 concrete NEXT STEPS for the PM — this is the main deliverable)
 - missing_information, requires_attention
-- suggested_risks MUST be an empty array []
+- suggested_risks: optional later-phase watch-items only. Each object: title, reason, severity, type, mitigation_action, needed. needed MUST be false. Prefer [] if there is nothing new to watch.
 - future_risks MUST be an empty array []
 
-Put any cautions or watch-items as recommended_actions (e.g. "Monitor budget…"), not as new risks.
-Do not re-open resolved risks. Use phase_guidance for phase completion steps.
+Do not create or re-open risks. Put current next steps in recommended_actions. Later-phase concerns (Testing, Review, Closure) may be suggested with needed false, never as new tickets.
+Use phase_guidance for phase completion steps.
 PROMPT;
     }
 
@@ -707,8 +708,8 @@ Return JSON only with these keys:
 - past_summary ("New project — no delivery history yet.")
 - current_status (starting position: plan, budget, timeline as stated)
 - future_outlook (risks and milestones likely in next 2–6 months)
-- future_risks (array up to 5 of {title, reason, severity, type [Risk|Issue], mitigation_action})
-- suggested_risks (same shape — duplicate future_risks here if easier; system uses both)
+- future_risks (array up to 5 of {title, reason, severity, type [Risk|Issue], mitigation_action, needed})
+- suggested_risks (same shape). Set needed true only for a problem already visible in the plan (blocked work, overdue date, or budget already over). Later-phase ideas stay needed false and are shown as suggestions, not created as risks.
 - changes_detected (array, e.g. "Project charter captured")
 - stage_analysis, costing_analysis, resource_analysis, dependency_analysis (brief)
 - recommended_actions (array)
@@ -759,7 +760,7 @@ PROMPT;
 
     protected function hasApiKey(): bool
     {
-        return (bool) config('services.groq.api_key');
+        return $this->aiProvider->hasApiKey();
     }
 
     protected function capGroqMaxTokens(int $requested, string $rateTier): int
@@ -803,36 +804,39 @@ PROMPT;
      */
     protected function callGroq(array $messages, bool $expectAnalysisSchema, array $options = []): array
     {
-        $url = rtrim(config('services.groq.api_url'), '/').'/chat/completions';
-        $primaryModel = $this->settings->get('groq_model') ?: config('services.groq.model');
-        $fallbackModel = (string) config('services.groq.fallback_model');
-        $models = array_values(array_unique(array_filter([
-            $primaryModel,
-            $fallbackModel !== $primaryModel ? $fallbackModel : null,
-        ])));
+        $provider = $this->aiProvider;
+        $label = $provider->label();
+        $useGroqLimits = $provider->usesGroqLimits();
+        $url = $provider->apiUrl().'/chat/completions';
+        $models = $provider->models();
 
-        $timeout = (int) config('services.groq.timeout', 60);
+        $timeout = $provider->timeout();
         $rateTier = (string) ($options['rate_tier'] ?? GroqRateLimitService::TIER_HEAVY);
         if (! in_array($rateTier, [GroqRateLimitService::TIER_HEAVY, GroqRateLimitService::TIER_LIGHT], true)) {
             $rateTier = GroqRateLimitService::TIER_HEAVY;
         }
 
-        $maxTokens = $this->capGroqMaxTokens((int) ($options['max_tokens'] ?? 0), $rateTier);
+        $requestedTokens = (int) ($options['max_tokens'] ?? 0);
+        $maxTokens = $useGroqLimits
+            ? $this->capGroqMaxTokens($requestedTokens, $rateTier)
+            : max(256, $requestedTokens > 0 ? $requestedTokens : $provider->maxTokens('analysis'));
 
         $messages = $this->ensureJsonKeywordInMessages($messages, $expectAnalysisSchema);
 
-        $lastError = 'Groq API request failed.';
+        $lastError = $label.' API request failed.';
 
         try {
             foreach ($models as $model) {
-                if ($this->groqRateLimit->isModelBlocked($model)) {
-                    continue;
-                }
+                if ($useGroqLimits) {
+                    if ($this->groqRateLimit->isModelBlocked($model)) {
+                        continue;
+                    }
 
-                if ($blocked = $this->groqRateLimit->assertCanCall($model, $rateTier)) {
-                    $lastError = $blocked;
+                    if ($blocked = $this->groqRateLimit->assertCanCall($model, $rateTier)) {
+                        $lastError = $blocked;
 
-                    continue;
+                        continue;
+                    }
                 }
 
                 $attemptTokens = $maxTokens;
@@ -848,20 +852,22 @@ PROMPT;
                         $body['response_format'] = ['type' => 'json_object'];
                     }
 
-                    $response = Http::withToken(config('services.groq.api_key'))
+                    $response = Http::withToken($provider->apiKey())
                         ->timeout($timeout)
                         ->post($url, $body);
 
                     if ($response->status() === 401 || $response->status() === 403) {
-                        return ['ok' => false, 'error' => 'Invalid Groq API key on this server. Update GROQ_API_KEY in .env, then run php artisan config:clear.'];
+                        return ['ok' => false, 'error' => $provider->invalidKeyMessage()];
                     }
 
                     if ($response->status() === 429) {
                         $detail = (string) ($response->json('error.message') ?? '');
-                        $lower = $this->suggestLowerMaxTokensFromGroqError($detail, $attemptTokens);
+                        $lower = $useGroqLimits
+                            ? $this->suggestLowerMaxTokensFromGroqError($detail, $attemptTokens)
+                            : null;
                         if ($lower !== null && $lower < $attemptTokens) {
                             $attemptTokens = $lower;
-                            Log::info('Groq output token cap — retrying with lower max_tokens', [
+                            Log::info($label.' output token cap — retrying with lower max_tokens', [
                                 'model' => $model,
                                 'max_tokens' => $attemptTokens,
                             ]);
@@ -870,17 +876,17 @@ PROMPT;
                         }
 
                         $retryAfter = (int) ($response->header('Retry-After') ?: 120);
-                        if (! $this->groqErrorIsOutputTokenCap($detail)) {
+                        if ($useGroqLimits && ! $this->groqErrorIsOutputTokenCap($detail)) {
                             $this->groqRateLimit->recordRateLimit($model, $retryAfter);
                         }
-                        if ($this->groqRateLimit->cachesProviderRateLimit()) {
+                        if ($useGroqLimits && $this->groqRateLimit->cachesProviderRateLimit()) {
                             $lastError = $this->groqRateLimit->blockedErrorMessage($model);
                         } else {
                             $lastError = $detail !== ''
-                                ? 'Groq rate limit: '.mb_substr($detail, 0, 220)
-                                : 'Groq rate limit — try again in a moment.';
+                                ? $label.' rate limit: '.mb_substr($detail, 0, 220)
+                                : $label.' rate limit — try again in a moment.';
                         }
-                        Log::warning('Groq API rate limited', [
+                        Log::warning($label.' API rate limited', [
                             'model' => $model,
                             'retry_after' => $retryAfter,
                             'detail' => mb_substr($detail, 0, 200),
@@ -891,12 +897,12 @@ PROMPT;
 
                     if (! $response->successful()) {
                         $detail = $response->json('error.message') ?? $response->body();
-                        Log::warning('Groq API error', [
+                        Log::warning($label.' API error', [
                             'status' => $response->status(),
                             'model' => $model,
                             'detail' => is_string($detail) ? mb_substr($detail, 0, 500) : $detail,
                         ]);
-                        $lastError = 'Groq API request failed ('.$response->status().'). '
+                        $lastError = $label.' API request failed ('.$response->status().'). '
                             .(is_string($detail) ? mb_substr($detail, 0, 180) : '');
 
                         break;
@@ -906,7 +912,7 @@ PROMPT;
                     $content = is_array($message) ? (string) ($message['content'] ?? '') : '';
 
                     if (trim($content) === '') {
-                        $lastError = 'Empty response from Groq API for model '.$model.'.';
+                        $lastError = 'Empty response from '.$label.' for model '.$model.'.';
 
                         break;
                     }
@@ -918,7 +924,7 @@ PROMPT;
                         }
                     }
                     if (! is_array($decoded)) {
-                        $lastError = 'Invalid JSON in Groq response.';
+                        $lastError = 'Invalid JSON in '.$label.' response.';
 
                         break;
                     }
@@ -927,21 +933,23 @@ PROMPT;
                         $decoded = $this->coercePortfolioAnalysisShape($decoded);
                     }
 
-                    $this->groqRateLimit->recordSuccessfulCall($rateTier);
+                    if ($useGroqLimits) {
+                        $this->groqRateLimit->recordSuccessfulCall($rateTier);
+                    }
 
                     return ['ok' => true, 'data' => $decoded];
                 }
             }
 
-            if ($this->groqRateLimit->isBlocked()) {
+            if ($useGroqLimits && $this->groqRateLimit->isBlocked()) {
                 return ['ok' => false, 'error' => $this->groqRateLimit->blockedErrorMessage() ?: $lastError];
             }
 
             return ['ok' => false, 'error' => $lastError];
         } catch (\Throwable $e) {
-            Log::error('Groq exception', ['message' => $e->getMessage()]);
+            Log::error($label.' exception', ['message' => $e->getMessage()]);
 
-            return ['ok' => false, 'error' => 'Groq API timeout or connection error.'];
+            return ['ok' => false, 'error' => $label.' API timeout or connection error.'];
         }
     }
 
@@ -1089,8 +1097,10 @@ alerts (array of {project_id, severity, type, issue, current_stage, recommended_
 
 Each projects[] item must include:
 project_id, priority_rank, priority_score, project_health, risk_level, confidence,
-analysis, priority_reason, stage_analysis, costing_analysis, resource_analysis,
-dependency_analysis, recommended_actions (array), missing_information (array), requires_attention (boolean).
+analysis, priority_reason, past_summary, current_status, future_outlook,
+stage_analysis, costing_analysis, resource_analysis, dependency_analysis,
+recommended_actions (array), missing_information (array), requires_attention (boolean).
+Rank 1 is the project to complete first. Its priority_reason must say why, in plain language.
 HINT;
     }
 
@@ -1192,6 +1202,9 @@ HINT;
                 : 'Medium',
             'analysis' => $this->coerceAiScalarString($row['analysis'] ?? ''),
             'priority_reason' => $this->coerceAiScalarString($row['priority_reason'] ?? ''),
+            'past_summary' => $this->coerceAiScalarString($row['past_summary'] ?? ''),
+            'current_status' => $this->coerceAiScalarString($row['current_status'] ?? ''),
+            'future_outlook' => $this->coerceAiScalarString($row['future_outlook'] ?? ''),
             'stage_analysis' => $this->coerceAiScalarString($row['stage_analysis'] ?? ''),
             'costing_analysis' => $this->coerceAiScalarString($row['costing_analysis'] ?? ''),
             'resource_analysis' => $this->coerceAiScalarString($row['resource_analysis'] ?? ''),
@@ -1298,6 +1311,9 @@ HINT;
             'confidence' => 'Medium',
             'analysis' => 'AI response did not include this project; scores use live PMO metrics until the next full run.',
             'priority_reason' => $reason,
+            'past_summary' => 'No earlier AI narrative was returned for this project.',
+            'current_status' => $reason,
+            'future_outlook' => 'Run Analyze Portfolio again for a full outlook.',
             'stage_analysis' => (string) ($metrics['phase_guidance']['current_phase'] ?? $project->current_stage),
             'costing_analysis' => isset($metrics['budget_utilization_percent'])
                 ? 'Budget utilization '.$metrics['budget_utilization_percent'].'%.'
@@ -1403,6 +1419,26 @@ HINT;
             ->get();
     }
 
+    public function rankingsForPortfolio(int $portfolioId)
+    {
+        $run = AiAnalysisRun::where('status', 'completed')
+            ->where('scope_type', 'portfolio')
+            ->where('scope_id', $portfolioId)
+            ->latest('id')
+            ->first();
+
+        if ($run) {
+            return AiProjectAnalysis::with('project')
+                ->where('ai_analysis_run_id', $run->id)
+                ->orderBy('priority_rank')
+                ->get();
+        }
+
+        return $this->latestProjectRankings()
+            ->filter(fn ($row) => (int) ($row->project?->portfolio_id) === $portfolioId)
+            ->values();
+    }
+
     /**
      * Portfolio PMO assistant (dashboard and all app pages — not single-project restricted).
      */
@@ -1418,7 +1454,7 @@ HINT;
         if (! $this->hasApiKey()) {
             return response()->json([
                 'ok' => false,
-                'reply' => 'Groq API is not configured. Add GROQ_API_KEY to .env to use PMO AI chat.',
+                'reply' => $this->aiProvider->chatUnavailableMessage(),
             ], 422);
         }
 
@@ -1445,7 +1481,7 @@ HINT;
 
         $groq = $this->callGroq($messages, false, [
             'rate_tier' => GroqRateLimitService::TIER_LIGHT,
-            'max_tokens' => (int) config('services.groq.chat_max_tokens', 512),
+            'max_tokens' => $this->aiProvider->maxTokens('chat'),
         ]);
 
         if (! $groq['ok']) {
@@ -1481,7 +1517,7 @@ HINT;
         if (! $this->hasApiKey()) {
             return response()->json([
                 'ok' => false,
-                'reply' => 'Groq API is not configured. Add GROQ_API_KEY to .env to use project AI chat.',
+                'reply' => $this->aiProvider->chatUnavailableMessage(),
             ], 422);
         }
 
@@ -1508,7 +1544,7 @@ HINT;
 
         $groq = $this->callGroq($messages, false, [
             'rate_tier' => GroqRateLimitService::TIER_LIGHT,
-            'max_tokens' => (int) config('services.groq.chat_max_tokens', 512),
+            'max_tokens' => $this->aiProvider->maxTokens('chat'),
         ]);
 
         if (! $groq['ok']) {

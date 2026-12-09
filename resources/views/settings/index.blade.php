@@ -32,21 +32,54 @@
 <input class="form-control mb-2" name="project_inactivity_days" type="number" value="{{ $settings['project_inactivity_days'] ?? 7 }}">
 <button class="btn btn-primary btn-sm">Save General</button></form></section></section>
 <section class="col-lg-6"><section class="pmo-card p-3"><h6>AI Configuration</h6>
-<p class="small">API key (masked): <strong>{{ $maskedKey }}</strong></p>
-<p class="small text-muted">Set <code>GROQ_API_KEY</code> in <code>.env</code>. Keys are never exposed to the browser.</p>
+@php $selectedProvider = old('ai_provider', $aiProvider ?? 'groq'); @endphp
+<p class="small mb-1">Active now: <strong>{{ $pmoAiProviderLabel ?? 'Groq' }}</strong> · <code>{{ $pmoAiModel ?? 'allam-2-7b' }}</code></p>
+<p class="small mb-1">Groq key: <strong>{{ $maskedGroqKey ?? $maskedKey }}</strong></p>
+<p class="small mb-2">OpenAI key: <strong>{{ $maskedOpenAiKey ?? 'Not set' }}</strong></p>
+<p class="small text-muted mb-2">Paste the OpenAI key in the field below. Leave it blank to keep the key already saved. It is stored encrypted and is not shown again.</p>
 <form method="post" action="{{ route('settings.ai') }}">@csrf @method('PUT')
-<input class="form-control mb-2" name="groq_model" value="{{ $settings['groq_model'] ?? config('services.groq.model') }}" placeholder="allam-2-7b">
+<p class="small fw-semibold mb-1">AI provider</p>
+<section class="row g-2 mb-3">
+    <section class="col-sm-6">
+        <label class="border rounded p-2 d-block h-100 ai-provider-option">
+            <input class="form-check-input me-1" type="radio" name="ai_provider" value="groq" @checked($selectedProvider !== 'openai')>
+            <strong>Groq</strong>
+            <span class="d-block small text-muted">Current AI. Uses the Groq model below.</span>
+        </label>
+    </section>
+    <section class="col-sm-6">
+        <label class="border rounded p-2 d-block h-100 ai-provider-option">
+            <input class="form-check-input me-1" type="radio" name="ai_provider" value="openai" @checked($selectedProvider === 'openai')>
+            <strong>OpenAI</strong>
+            <span class="d-block small text-muted">Whole project uses gpt-4o.</span>
+        </label>
+    </section>
+</section>
+<label class="small fw-semibold" for="openai_api_key">OpenAI API key</label>
+<input class="form-control mb-1" type="password" name="openai_api_key" id="openai_api_key" autocomplete="off" placeholder="Paste sk-... here" value="">
+<p class="small text-muted mb-3">Saved key: <strong>{{ $maskedOpenAiKey ?? 'Not set' }}</strong>. Paste a new key to replace it, or leave this blank and save.</p>
+<section id="groqProviderFields" @if($selectedProvider === 'openai') hidden @endif>
+<label class="small text-muted">Groq model</label>
+<input class="form-control mb-2" name="groq_model" value="{{ old('groq_model', $settings['groq_model'] ?? config('services.groq.model')) }}" placeholder="allam-2-7b">
 <p class="small text-muted mb-2">Use models your Groq account supports (e.g. <code>allam-2-7b</code>, <code>qwen/qwen3.8-27b</code>). On free/on_demand tiers, set <code>GROQ_OUTPUT_TOKEN_CEILING=896</code> in <code>.env</code> if you see OTPM “Request too large” errors.</p>
-<p class="small mb-2">App-side limits: spacing <strong>{{ ($groqEnforceSpacing ?? false) ? 'on' : 'off' }}</strong> · cached Groq 429 <strong>{{ ($groqCacheProviderLimit ?? false) ? 'on' : 'off' }}</strong> (from <code>.env</code> on this server).</p>
-<form method="post" action="{{ route('settings.groq-clear-rate-limit') }}" class="d-inline mb-2">@csrf
-<button type="submit" class="btn btn-outline-warning btn-sm">Clear AI cooldown cache</button>
-</form>
-<p class="small text-muted mb-2">If users see “AI rate limit reached … seconds” but Groq should allow calls, set <code>GROQ_ENFORCE_SPACING=false</code> and <code>GROQ_CACHE_PROVIDER_RATE_LIMIT=false</code> in server <code>.env</code>, delete <code>bootstrap/cache/config.php</code>, then click above.</p>
-<input class="form-control mb-2" name="ai_analysis_interval" type="number" value="{{ $settings['ai_analysis_interval'] ?? config('services.groq.analysis_interval') }}">
+<p class="small mb-0">App-side limits: spacing <strong>{{ ($groqEnforceSpacing ?? false) ? 'on' : 'off' }}</strong> · cached Groq 429 <strong>{{ ($groqCacheProviderLimit ?? false) ? 'on' : 'off' }}</strong> (from <code>.env</code> on this server).</p>
+</section>
+<section id="openaiProviderFields" @if($selectedProvider !== 'openai') hidden @endif>
+<label class="small text-muted">OpenAI model</label>
+<input class="form-control mb-2" value="gpt-4o" readonly>
+<p class="small text-muted mb-0">When OpenAI is enabled, portfolio analysis, project analysis, auto-refresh, suggested risks, and both chats use <strong>gpt-4o</strong>.</p>
+</section>
+<label class="small text-muted mt-2">Analysis interval (minutes)</label>
+<input class="form-control mb-2" name="ai_analysis_interval" type="number" value="{{ old('ai_analysis_interval', $settings['ai_analysis_interval'] ?? config('services.groq.analysis_interval')) }}">
 <section class="form-check mb-2"><input class="form-check-input" type="checkbox" name="ai_auto_analysis" value="1" @checked(($settings['ai_auto_analysis'] ?? '1')==='1')><label class="form-check-label">Automatic analysis enabled</label></section>
 <button class="btn btn-primary btn-sm">Save AI Settings</button>
 <button type="button" class="btn btn-outline-secondary btn-sm" id="testGroq">Test Connection</button>
-</form></section></section>
+</form>
+<form method="post" action="{{ route('settings.groq-clear-rate-limit') }}" class="mt-2" id="groqCooldownForm" @if($selectedProvider === 'openai') hidden @endif>@csrf
+<button type="submit" class="btn btn-outline-warning btn-sm">Clear AI cooldown cache</button>
+<p class="small text-muted mb-0 mt-2">If users see “AI rate limit reached … seconds” but Groq should allow calls, set <code>GROQ_ENFORCE_SPACING=false</code> and <code>GROQ_CACHE_PROVIDER_RATE_LIMIT=false</code> in server <code>.env</code>, delete <code>bootstrap/cache/config.php</code>, then click above.</p>
+</form>
+</section></section>
 </section>
 <section class="pmo-card p-3 mt-3"><h6>Priority Scoring Weights (must total 100%)</h6>
 <form method="post" action="{{ route('settings.priority') }}" class="row g-2">@csrf @method('PUT')
@@ -178,6 +211,16 @@
 @endsection
 @push('scripts')
 <script>
+function syncAiProviderFields() {
+  const openai = $('input[name="ai_provider"]:checked').val() === 'openai';
+  $('#groqProviderFields').prop('hidden', openai);
+  $('#openaiProviderFields').prop('hidden', !openai);
+  $('#groqCooldownForm').prop('hidden', openai);
+  $('.ai-provider-option').removeClass('border-primary');
+  $('input[name="ai_provider"]:checked').closest('.ai-provider-option').addClass('border-primary');
+}
+$('input[name="ai_provider"]').on('change', syncAiProviderFields);
+syncAiProviderFields();
 $('#testGroq').on('click', function(){
   $.post('{{ route('ai.test') }}', {_token:'{{ csrf_token() }}'}).done(r=>Swal.fire('Success', r.message, 'success')).fail(x=>Swal.fire('Failed', x.responseJSON?.message || 'Error', 'error'));
 });

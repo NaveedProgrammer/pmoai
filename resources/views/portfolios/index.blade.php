@@ -1,77 +1,91 @@
 @extends('layouts.app')
 @section('title','Portfolios')
 @section('content')
-<div class="d-flex justify-content-between mb-3">
-    <h2 class="h4 fw-bold mb-0">Portfolios</h2>
-    @if(auth()->user()->isAdministrator() || auth()->user()->isProjectManager())
-        <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#portfolioModal">Add Portfolio</button>
-    @endif
-</div>
-<form class="row g-2 mb-3" method="get">
-    <div class="col-md-4"><input class="form-control" name="search" value="{{ request('search') }}" placeholder="Search portfolios"></div>
-    <div class="col-md-2"><button class="btn btn-outline-secondary w-100">Filter</button></div>
-    @if($rankings->isNotEmpty())
-    <div class="col-md-6">
-        <label class="visually-hidden" for="portfolioGlobalProjectJump">Jump to project by priority</label>
-        <select class="form-select" id="portfolioGlobalProjectJump" onchange="if(this.value){window.location.href=this.value}">
-            <option value="">All projects by AI priority rank…</option>
-            @foreach($rankings as $row)
-                @if($row->project)
-                    <option value="{{ route('projects.show', $row->project) }}">
-                        #{{ $row->priority_rank }} — {{ $row->project->project_code }} · {{ \Illuminate\Support\Str::limit($row->project->name, 42) }}
-                        @if($row->project->portfolio) ({{ $row->project->portfolio->name }})@endif
-                    </option>
-                @endif
-            @endforeach
-        </select>
+<div class="pmo-portfolio-page">
+    <div class="pmo-portfolio-head">
+        <div>
+            <p class="pmo-portfolio-eyebrow">Portfolio office</p>
+            <h2>Portfolios</h2>
+            <p>Open any project by name. Every project in a portfolio is listed, whether or not AI has ranked it.</p>
+        </div>
+        @if(auth()->user()->isAdministrator() || auth()->user()->isProjectManager())
+            <button class="btn btn-primary pmo-portfolio-add" data-bs-toggle="modal" data-bs-target="#portfolioModal">
+                <i class="bi bi-plus-lg"></i> Add portfolio
+            </button>
+        @endif
     </div>
-    @endif
-</form>
-<div class="row g-3">
-@forelse($portfolios as $portfolio)
-    <div class="col-md-6 col-xl-4">
-        <div class="pmo-card p-3 h-100">
-            <a href="{{ route('portfolios.show',$portfolio) }}" class="text-decoration-none text-dark">
-                <div class="text-muted small">{{ $portfolio->portfolio_code }}</div>
-                <h5 class="fw-semibold">{{ $portfolio->name }}</h5>
-                <p class="text-muted small mb-2">{{ \Illuminate\Support\Str::limit($portfolio->description,100) }}</p>
-            </a>
-            @php
-                $portfolioRankings = ($rankingsByPortfolio[$portfolio->id] ?? collect())->sortBy('priority_rank');
-            @endphp
-            @if($portfolioRankings->isNotEmpty())
-                <label class="form-label small text-muted mb-1 mt-2" for="portfolioJump{{ $portfolio->id }}">Projects by priority rank</label>
-                <select class="form-select form-select-sm mb-2" id="portfolioJump{{ $portfolio->id }}" onchange="if(this.value){window.location.href=this.value}">
-                    <option value="">Select project (# = AI rank)…</option>
-                    @foreach($portfolioRankings as $row)
-                        @if($row->project)
-                            <option value="{{ route('projects.show', $row->project) }}">
-                                #{{ $row->priority_rank }} — {{ $row->project->project_code }} · {{ \Illuminate\Support\Str::limit($row->project->name, 36) }}
-                            </option>
-                        @endif
+
+    <form class="pmo-portfolio-toolbar" method="get">
+        <label class="pmo-portfolio-search">
+            <i class="bi bi-search"></i>
+            <input name="search" value="{{ request('search') }}" placeholder="Search portfolios" aria-label="Search portfolios">
+        </label>
+        <button class="btn btn-light border" type="submit">Filter</button>
+        @if($jumpProjects->isNotEmpty())
+            <label class="pmo-portfolio-jump">
+                <span class="visually-hidden">Open a project</span>
+                <select onchange="if(this.value){window.location.href=this.value}">
+                    <option value="">All projects</option>
+                    @foreach($jumpProjects as $project)
+                        <option value="{{ route('projects.show', $project) }}">{{ $project->name }}</option>
                     @endforeach
                 </select>
-            @else
-                <p class="small text-muted mb-2 mt-2">Run analysis to see priority ranking.</p>
-            @endif
-            <form method="post" action="{{ route('portfolios.analyze',$portfolio) }}">@csrf
-                <button class="btn btn-sm btn-outline-primary" type="submit">Analyze Portfolio</button>
-            </form>
-            <div class="mt-2 small text-muted">{{ $portfolio->projects_count }} projects · {{ $portfolio->status }}</div>
-        </div>
+            </label>
+        @endif
+    </form>
+
+    <div class="row g-3">
+        @forelse($portfolios as $portfolio)
+            @php
+                $projectCount = $portfolio->projects->count();
+                $status = $portfolio->status ?: 'Active';
+            @endphp
+            <div class="col-md-6 col-xl-4">
+                <article class="pmo-portfolio-card">
+                    <div class="pmo-portfolio-card__top">
+                        <span class="pmo-portfolio-code">{{ $portfolio->portfolio_code }}</span>
+                        <span class="pmo-portfolio-status @if(strtolower($status) !== 'active') is-muted @endif">{{ $status }}</span>
+                    </div>
+                    <h3><a href="{{ route('portfolios.show', $portfolio) }}">{{ $portfolio->name }}</a></h3>
+                    <p class="pmo-portfolio-card__desc">{{ \Illuminate\Support\Str::limit($portfolio->description, 120) ?: 'No description yet.' }}</p>
+
+                    @if($projectCount > 0)
+                        <label class="pmo-portfolio-field" for="portfolioJump{{ $portfolio->id }}">
+                            <span>Projects</span>
+                            <select id="portfolioJump{{ $portfolio->id }}" onchange="if(this.value){window.location.href=this.value}">
+                                <option value="">Choose a project</option>
+                                @foreach($portfolio->projects as $project)
+                                    <option value="{{ route('projects.show', $project) }}">{{ $project->name }}</option>
+                                @endforeach
+                            </select>
+                        </label>
+                    @else
+                        <p class="pmo-portfolio-empty">No projects in this portfolio yet.</p>
+                    @endif
+
+                    <div class="pmo-portfolio-card__foot">
+                        <span>{{ $projectCount }} {{ \Illuminate\Support\Str::plural('project', $projectCount) }}</span>
+                        <form method="post" action="{{ route('portfolios.analyze', $portfolio) }}">@csrf
+                            <button type="submit"><i class="bi bi-stars"></i> Analyze portfolio</button>
+                        </form>
+                    </div>
+                </article>
+            </div>
+        @empty
+            <div class="col-12">
+                <div class="pmo-portfolio-empty-state">No portfolios yet.</div>
+            </div>
+        @endforelse
     </div>
-@empty
-    <div class="col-12 text-muted">No portfolios yet.</div>
-@endforelse
+    <div class="mt-3">{{ $portfolios->links() }}</div>
 </div>
-{{ $portfolios->links() }}
 
 <div class="modal fade" id="portfolioModal" tabindex="-1">
     <div class="modal-dialog">
         <div class="modal-content">
             <form method="post" action="{{ route('portfolios.store') }}">@csrf
                 <div class="modal-header">
-                    <h5 class="modal-title">New Portfolio</h5>
+                    <h5 class="modal-title">New portfolio</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">

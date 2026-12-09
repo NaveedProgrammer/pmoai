@@ -78,8 +78,18 @@ class RiskController extends Controller
             'mitigation_action' => 'nullable|string',
             'target_resolution_date' => 'nullable|date',
         ]);
+        $resolvedNow = in_array($data['status'], ['Resolved', 'Closed'], true)
+            && ! in_array($risk->status, ['Resolved', 'Closed'], true);
         $risk->update($data);
         $project = $risk->project;
+        if ($project && $resolvedNow) {
+            if (in_array($data['status'], ['Resolved', 'Closed'], true)) {
+                $this->notifications->clearActiveRiskAlertsForProject($project);
+            }
+            $health = $this->activity->logAndRefreshHealth(auth()->id(), 'risk_resolved', $project, $risk, 'Risk '.$data['status']);
+
+            return ProjectTabRedirect::afterProjectAction($project, $request, ['success' => 'Risk '.$data['status'].'. Health is now '.$health.'.']);
+        }
         if ($project) {
             $this->activity->logAndScheduleAi(auth()->id(), 'risk_updated', $project, $risk, 'Risk updated');
         }
@@ -94,14 +104,20 @@ class RiskController extends Controller
         $data = $request->validate([
             'status' => 'required|in:'.implode(',', PmoConstants::RISK_STATUSES),
         ]);
+        $resolvedNow = in_array($data['status'], ['Resolved', 'Closed'], true)
+            && ! in_array($risk->status, ['Resolved', 'Closed'], true);
         $risk->update($data);
         $project = $risk->project;
         if ($project) {
             if (in_array($data['status'], ['Resolved', 'Closed'], true)) {
                 $this->notifications->clearActiveRiskAlertsForProject($project);
             }
-            $trigger = in_array($data['status'], ['Resolved', 'Closed'], true) ? 'risk_resolved' : 'risk_updated';
-            $this->activity->logAndScheduleAi(auth()->id(), $trigger, $project, $risk, 'Risk status: '.$data['status']);
+            if ($resolvedNow) {
+                $health = $this->activity->logAndRefreshHealth(auth()->id(), 'risk_resolved', $project, $risk, 'Risk status: '.$data['status']);
+
+                return ProjectTabRedirect::afterProjectAction($project, $request, ['success' => 'Risk '.$data['status'].'. Health is now '.$health.'.']);
+            }
+            $this->activity->logAndScheduleAi(auth()->id(), 'risk_updated', $project, $risk, 'Risk status: '.$data['status']);
         }
 
         return ProjectTabRedirect::afterProjectAction($project, $request, ['success' => 'Status updated.']);

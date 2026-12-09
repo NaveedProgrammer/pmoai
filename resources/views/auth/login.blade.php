@@ -19,7 +19,7 @@
         <p class="opacity-90 lead" style="font-size:1.05rem;max-width:360px">Professional project oversight with intelligent prioritization, budget signals, and risk awareness.</p>
         <ul class="list-unstyled mt-4 small opacity-85">
             <li class="mb-2"><i class="bi bi-check-circle me-2"></i> Live portfolio dashboard</li>
-            <li class="mb-2"><i class="bi bi-check-circle me-2"></i> Groq-powered recommendations</li>
+            <li class="mb-2"><i class="bi bi-check-circle me-2"></i> AI-powered recommendations</li>
             <li><i class="bi bi-check-circle me-2"></i> Built for project managers</li>
         </ul>
     </section>

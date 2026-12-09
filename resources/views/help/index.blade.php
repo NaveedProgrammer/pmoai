@@ -27,7 +27,7 @@
                             <li>Sign in with the email/password your admin gave you.</li>
                             <li>Open <strong>Home</strong> for KPIs and the <strong>priority ranking</strong> table.</li>
                             <li>Use the blue <i class="bi bi-chat-dots-fill"></i> chat (bottom-right) to ask what to focus on.</li>
-                            <li>Live AI needs <code>GROQ_API_KEY</code> on the server; demo data works without it.</li>
+                            <li>Live AI uses <strong>{{ $pmoAiProviderLabel ?? 'Groq' }}</strong> (<code>{{ $pmoAiModel ?? 'allam-2-7b' }}</code>). The key is <code>{{ $pmoAiKeyName ?? 'GROQ_API_KEY' }}</code> in <code>.env</code>. Switch to OpenAI gpt-4o under Settings. Demo data works without a key.</li>
                         </ul>
                     </section>
                 </section>
@@ -195,7 +195,7 @@
                         @if(auth()->user()->isAdministrator() || auth()->user()->canManageSettings())
                         <p><a href="{{ route('settings.index') }}">Settings</a> — General, AI model, auto-analysis, priority weights, users, roles.</p>
                         <ul class="mb-0">
-                            <li><strong>Test Connection</strong> — Groq API</li>
+                            <li><strong>Test Connection</strong> — active provider (Groq, or OpenAI gpt-4o)</li>
                             <li><strong>Clear AI cooldown cache</strong> — If users see stale rate-limit toasts</li>
                             <li>API key lives in server <code>.env</code> only</li>
                         </ul>

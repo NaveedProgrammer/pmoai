@@ -31,6 +31,20 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    'ai' => [
+        'provider' => env('AI_PROVIDER', 'groq'),
+    ],
+
+    'openai' => [
+        'api_key' => env('OPENAI_API_KEY'),
+        'api_url' => env('OPENAI_API_URL', 'https://api.openai.com/v1'),
+        'timeout' => env('OPENAI_TIMEOUT', 90),
+        'max_tokens' => env('OPENAI_MAX_TOKENS', 4096),
+        'portfolio_max_tokens' => env('OPENAI_PORTFOLIO_MAX_TOKENS', 4096),
+        'project_max_tokens' => env('OPENAI_PROJECT_MAX_TOKENS', 4096),
+        'chat_max_tokens' => env('OPENAI_CHAT_MAX_TOKENS', 2048),
+    ],
+
     'groq' => [
         'api_key' => env('GROQ_API_KEY'),
         'api_url' => env('GROQ_API_URL', 'https://api.groq.com/openai/v1'),

@@ -34,7 +34,7 @@
 @if($demoAiSeeded ?? false)<p class="small text-muted mb-0 mt-2"><i class="bi bi-info-circle"></i> Demo AI analysis records are loaded for charts and dashboards.</p>@endif
 </section>
 @else
-<p class="text-muted small">Run AI after setting <code>GROQ_API_KEY</code> in .env.</p>
+<p class="text-muted small">Run AI after setting <code>{{ $pmoAiKeyName ?? 'GROQ_API_KEY' }}</code> in .env.</p>
 @endif
 
 @if($rankings->isNotEmpty())
