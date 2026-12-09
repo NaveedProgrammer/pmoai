@@ -643,6 +643,13 @@ body.pmo-app {
 .badge-health-needs-attention, .badge-health-delayed { background: #FFEDD5; color: #9A3412; }
 .badge-health-default { background: #E2E8F0; color: #334155; }
 
+.badge-status-in-progress { background: #DBEAFE; color: #1E40AF; }
+.badge-status-not-started { background: #F1F5F9; color: #475569; }
+.badge-status-on-hold { background: #FEF3C7; color: #92400E; }
+.badge-status-blocked { background: #FEE2E2; color: #991B1B; }
+.badge-status-completed { background: #DCFCE7; color: #166534; }
+.badge-status-cancelled { background: #E2E8F0; color: #64748B; }
+
 /* —— Auth —— */
 .pmo-auth-wrap {
     min-height: 100vh;

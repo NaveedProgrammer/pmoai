@@ -7,9 +7,9 @@
     'subtitle' => 'Create a project with a description and budget — AI uses that on the project page. Click Open for tasks, risks, and charts.',
     'actions' => '<a href="'.route('portfolios.index').'" class="btn btn-light border btn-sm">Portfolios</a><button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#projectModal"><i class="bi bi-plus-lg me-1"></i>New project</button>',
 ])
-<section class="pmo-card overflow-hidden">
-<table class="table table-compact table-hover mb-0">
-<thead><tr><th>Project</th><th>Progress</th><th>Health</th><th>Deadline</th><th></th></tr></thead>
+<section class="pmo-card overflow-hidden table-responsive">
+<table class="table table-compact table-hover mb-0 align-middle">
+<thead><tr><th>Project</th><th>Progress</th><th>Status</th><th>Health</th><th>Deadline</th><th></th></tr></thead>
 <tbody>
 @foreach($projects as $project)
 <tr>
@@ -21,7 +21,8 @@
         <section class="pmo-progress mb-1"><span style="width:{{ min(100,$project->progress) }}%"></span></section>
         <span class="small text-muted">{{ $project->progress }}%</span>
     </td>
-    <td>@include('partials.project-health-badge', ['project' => $project])</td>
+    <td class="text-nowrap">@include('partials.project-status-badge', ['project' => $project])</td>
+    <td class="text-nowrap">@include('partials.project-health-badge', ['project' => $project])</td>
     <td class="small">{{ $project->planned_completion_date?->format('M d, Y') ?? '—' }}</td>
     <td><a href="{{ route('projects.show',$project) }}" class="btn btn-sm btn-primary">Open</a></td>
 </tr>
