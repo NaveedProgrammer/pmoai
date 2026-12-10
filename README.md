@@ -84,56 +84,84 @@ If auto AI refresh is on, updating tasks or risks can quietly request a new AI l
 
 ---
 
-## Main files for MySQL and AI (short map)
+## Code and Main Functionality of the source
 
-This is only the **important** parts. Think of it as: **screens ask → AI files talk to Groq/OpenAI → MySQL files save and reload the results.**
+The source code is organized so each part has one clear job. Together they deliver the main product features:
 
-### How they connect (simple flow)
+| Main functionality | What it does in the project |
+|--------------------|-----------------------------|
+| **Sign-in and roles** | Lets people log in and only see or change what their role allows. |
+| **Portfolios and projects** | Create and manage project groups, project details, phases, and team. |
+| **Tasks and progress** | Track to-dos, blockers, and how far each project has moved. |
+| **Budget and expenses** | Record spending and compare it with the planned budget. |
+| **Risks** | Store open problems; also accept AI-suggested risks for human review. |
+| **Priority and health** | Calculate urgency/health from project facts before AI writes advice. |
+| **AI analysis** | Send project summaries to Groq or OpenAI; save rankings and briefs. |
+| **AI chat** | Answer questions about all allowed projects, or one project only. |
+| **Alerts and reports** | Notify people of important changes and produce shareable reports. |
+| **Settings** | Company options, AI choice, phase templates, users, and roles. |
 
-1. You click Analyze, AI check, or Chat on a screen.  
-2. `routes/web.php` sends that click to `AIAnalysisController`.  
-3. The controller reads project facts from MySQL through model files (Project, Task, Risk, and so on).  
-4. `AiProviderService` chooses Groq or OpenAI and sends the summary to AI.  
-5. The reply is checked, then saved again in MySQL (AI analysis tables, optional risks, alerts).  
-6. Home / project AI tab / chat shows what was saved.
+**Simple source flow**
 
-### MySQL-related files (store and read data)
+Screen / button → `routes/web.php` → Controller → Model (MySQL) and/or AI Service → Save result in MySQL → Show on screen
 
-| File / folder | Purpose |
-|---------------|---------|
-| `database/migrations/` | Creates the MySQL tables (projects, tasks, money, risks, AI results, alerts). |
-| `database/migrations/…_create_pmo_core_tables.php` | Main project tables (portfolios, projects, stages, tasks). |
-| `database/migrations/…_create_pmo_resources_finance_tables.php` | Money, resources, and related tables. |
-| `database/migrations/…_create_pmo_ai_notification_tables.php` | AI result tables and notifications. |
-| `database/seeders/PmoDemoSeeder.php` | Puts sample project data in MySQL for demos. |
-| `database/seeders/RolePermissionSeeder.php` | Puts roles and access rules in MySQL. |
-| `app/Models/Project.php` | Reads/writes one project’s main record. |
-| `app/Models/Task.php` | Reads/writes tasks. |
-| `app/Models/ProjectRisk.php` | Reads/writes risks (including AI-suggested ones). |
-| `app/Models/ProjectExpense.php` | Reads/writes spending. |
-| `app/Models/AiAnalysisRun.php` | Saves each full AI run (portfolio-wide). |
-| `app/Models/AiProjectAnalysis.php` | Saves each project’s AI brief and ranking details. |
-| `app/Models/PmoNotification.php` | Saves alerts shown under the bell / Alerts tab. |
-| `app/Models/Setting.php` | Saves company and AI choices used by the app. |
+---
 
-### AI-related files (ask AI and use the reply)
+## Main files — how they connect and what they are for
 
-| File | Purpose |
-|------|---------|
-| `app/Http/Controllers/AIAnalysisController.php` | Main door for Analyze, project AI check, chat, and connection test. |
-| `app/Services/AiProviderService.php` | Picks Groq or OpenAI and knows how to call that service. |
-| `app/Services/ProjectAiAnalysisScheduler.php` | Decides when automatic AI refresh should run after updates. |
-| `app/Jobs/RunProjectAiAnalysisJob.php` | Runs a single project AI review in the background when queued. |
-| `app/Services/AiDetectedRiskService.php` | Turns AI risk ideas into risk records for people to review. |
-| `app/Services/AiDashboardSummaryService.php` | Helps Home show a short AI-style summary. |
-| `app/Services/GroqRateLimitService.php` | Helps when Groq is busy (“try again later” style protection). |
-| `app/Console/Commands/PmoAnalyzeCommand.php` | Lets IT run portfolio AI from the server when needed. |
-| `public/js/pmo.js` | Chat button on the screen — sends your question and shows the reply. |
-| `config/services.php` | Holds AI service settings the app reads (with server secrets). |
+Below are the **main source files**. Each row shows the file, **why it exists**, and **how it connects** to the rest of the project.
 
-### One-line picture
+### 1) Entry and screens
 
-**MySQL files = memory of the PMO** · **AI files = advisor that reads that memory and writes advice back into it.**
+| Main file | Purpose | How it connects |
+|-----------|---------|-----------------|
+| `routes/web.php` | List of website paths (Home, projects, AI, chat, settings). | Sends every click to the right controller. |
+| `app/Http/Controllers/ProjectController.php` | Open, create, update, and delete projects. | Uses Project model (MySQL); project page can trigger AI check. |
+| `app/Http/Controllers/DashboardController.php` | Builds the Home screen. | Reads projects + latest AI results to show priority list and summary. |
+| `resources/views/projects/show.blade.php` | Project detail screen (tabs). | Shows MySQL data and AI brief; buttons call AI routes. |
+| `public/js/pmo.js` | Chat button and other screen helpers. | Sends chat questions to AI routes and shows the reply. |
+
+### 2) MySQL (project memory)
+
+| Main file | Purpose | How it connects |
+|-----------|---------|-----------------|
+| `database/migrations/…_create_pmo_core_tables.php` | Creates core MySQL tables (portfolios, projects, stages, tasks). | Foundation for almost every screen. |
+| `database/migrations/…_create_pmo_resources_finance_tables.php` | Creates money and resource tables. | Used by Budget, expenses, and resource screens. |
+| `database/migrations/…_create_pmo_ai_notification_tables.php` | Creates AI result and alert tables. | Used after every AI run and for the bell / Alerts tab. |
+| `database/seeders/PmoDemoSeeder.php` | Loads sample projects for demos/training. | Fills MySQL so Home and AI can be shown without real data. |
+| `database/seeders/RolePermissionSeeder.php` | Loads roles and permissions. | Connected to login and menu access. |
+| `app/Models/Project.php` | One project’s main record in MySQL. | Used by project screens, reports, and AI context. |
+| `app/Models/Task.php` | Tasks in MySQL. | Updates progress; included when AI reviews a project. |
+| `app/Models/ProjectRisk.php` | Risks in MySQL. | Manual risks + AI-suggested risks land here. |
+| `app/Models/ProjectExpense.php` | Spending in MySQL. | Feeds budget views and AI money context. |
+| `app/Models/AiAnalysisRun.php` | Saves each full AI run. | Linked to Home / AI Insights ranking history. |
+| `app/Models/AiProjectAnalysis.php` | Saves each project AI brief. | Shown on project AI tab and used in ranking. |
+| `app/Models/PmoNotification.php` | Saves alerts. | Shown in bell and project Alerts tab. |
+| `app/Models/Setting.php` | Saves company and AI choices. | Read by AI provider and Settings screens. |
+
+### 3) AI services (advisor)
+
+| Main file | Purpose | How it connects |
+|-----------|---------|-----------------|
+| `app/Http/Controllers/AIAnalysisController.php` | Main AI door: Analyze, project AI check, chat, test connection. | Reads models from MySQL → calls AI services → saves results back. |
+| `app/Services/AiProviderService.php` | Chooses Groq or OpenAI and how to call it. | Used by AIAnalysisController for every live AI request. |
+| `app/Services/ProjectAiAnalysisScheduler.php` | Decides when auto AI refresh should run. | Watches project updates, then queues AI work. |
+| `app/Jobs/RunProjectAiAnalysisJob.php` | Runs one project AI review in the background. | Called by the scheduler; writes into AI MySQL tables. |
+| `app/Services/AiDetectedRiskService.php` | Turns AI risk ideas into risk records. | Writes into `ProjectRisk` for people to review. |
+| `app/Services/AiDashboardSummaryService.php` | Short AI-style summary for Home. | Uses latest AI / project data for the dashboard. |
+| `app/Services/GroqRateLimitService.php` | Handles “AI busy” / wait protection for Groq. | Protects chat and analysis when the service is overloaded. |
+| `app/Console/Commands/PmoAnalyzeCommand.php` | Lets IT run AI from the server. | Same analysis path as the on-screen Analyze button. |
+| `config/services.php` | AI service settings used by the app. | Connected with server secrets and AiProviderService. |
+
+### How MySQL and AI work together
+
+1. User updates a project / clicks Analyze / asks chat.  
+2. Controller loads facts from **MySQL models**.  
+3. **AI service files** send that summary to Groq or OpenAI.  
+4. Useful replies are saved again in **MySQL** (AI tables, risks, alerts).  
+5. Screens reload that saved advice for Home, Insights, project AI tab, and chat.
+
+**In one line:** MySQL files are the project’s memory; AI files are the advisor that reads that memory and writes advice back into it.
 
 ---
 
