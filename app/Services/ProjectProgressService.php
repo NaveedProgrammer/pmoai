@@ -6,12 +6,16 @@ use App\Models\Project;
 
 class ProjectProgressService
 {
-    public function __construct(private ProjectPhaseService $phases) {}
+    public function __construct(
+        private ProjectPhaseService $phases,
+        private ProjectHealthService $health,
+    ) {}
 
     public function recalculate(Project $project): void
     {
-        $project = $project->fresh(['stages', 'tasks']);
+        $project = $project->fresh(['stages', 'tasks', 'risks']);
         $this->phases->syncProjectPhases($project);
+        $this->health->syncAllStageHealth($project->fresh(['stages', 'tasks', 'risks']));
 
         if ($project->manual_progress) {
             return;

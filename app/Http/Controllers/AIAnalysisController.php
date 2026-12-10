@@ -574,12 +574,14 @@ class AIAnalysisController extends Controller
                 $run->id
             );
             $risksAdded += (int) ($stageRiskSeed['created'] ?? 0);
+            $this->projectHealth->syncAllStageHealth($project->fresh(['stages', 'tasks', 'risks']));
         }
 
         $project->update([
             'project_health' => $analysis->project_health,
             'ai_analysis_pending' => false,
         ]);
+        $this->projectHealth->syncAllStageHealth($project->fresh(['stages', 'tasks', 'risks']));
         $this->projectHealth->syncBudgetHealth($project->fresh());
 
         $run->update([

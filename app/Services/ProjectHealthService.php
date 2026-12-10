@@ -3,10 +3,81 @@
 namespace App\Services;
 
 use App\Models\Project;
+use App\Models\ProjectStage;
 use App\Support\PmoConstants;
 
 class ProjectHealthService
 {
+    /**
+     * Recalculate health for every stage from that stage's tasks, risks, blockers, and dates.
+     */
+    public function syncAllStageHealth(Project $project): void
+    {
+        $project->loadMissing(['stages.tasks', 'stages.risks', 'tasks', 'risks']);
+
+        foreach ($project->stages as $stage) {
+            $health = $this->suggestedStageHealth($project, $stage);
+            if ($stage->health !== $health) {
+                $stage->update(['health' => $health]);
+            }
+        }
+    }
+
+    /**
+     * Health for one delivery stage — changes as that stage's work and risks change.
+     */
+    public function suggestedStageHealth(Project $project, ProjectStage $stage): string
+    {
+        if ($stage->status === 'Completed' && (float) $stage->progress >= 100) {
+            return 'On Track';
+        }
+
+        $stageTasks = $project->relationLoaded('tasks')
+            ? $project->tasks->where('project_stage_id', $stage->id)
+            : $stage->tasks;
+        $stageRisks = $project->relationLoaded('risks')
+            ? $project->risks->where('project_stage_id', $stage->id)
+            : $stage->risks;
+
+        $openRisks = collect($stageRisks)->filter(fn ($risk) => in_array($risk->status, ['Open', 'In Progress'], true));
+        $blockedTasks = collect($stageTasks)->where('status', 'Blocked')->count();
+        $openTasks = collect($stageTasks)->whereNotIn('status', ['Completed'])->count();
+        $hasBlockers = filled($stage->blockers) || $stage->status === 'Blocked';
+        $overdue = $stage->planned_completion_date
+            && $stage->planned_completion_date->isPast()
+            && $stage->status !== 'Completed';
+
+        if ($openRisks->where('severity', 'Critical')->isNotEmpty()) {
+            return 'Critical';
+        }
+
+        if ($hasBlockers && ($blockedTasks > 0 || $openRisks->whereIn('severity', ['High', 'Critical'])->isNotEmpty())) {
+            return 'Critical';
+        }
+
+        if ($hasBlockers || $openRisks->whereIn('severity', ['High', 'Critical'])->isNotEmpty()) {
+            return 'At Risk';
+        }
+
+        if ($blockedTasks > 0 || $overdue) {
+            return 'Needs Attention';
+        }
+
+        if ($openRisks->isNotEmpty()) {
+            return 'Needs Attention';
+        }
+
+        if ($stage->status === 'Not Started' && $openTasks === 0 && $openRisks->isEmpty()) {
+            return 'Insufficient Data';
+        }
+
+        if ($stage->status === 'Not Started') {
+            return 'On Track';
+        }
+
+        return 'On Track';
+    }
+
     /**
      * When spend exceeds plan (100%+ of estimated budget), health must be Critical.
      */
@@ -76,6 +147,7 @@ class ProjectHealthService
             ]);
         }
 
+        $this->syncAllStageHealth($project->fresh(['stages', 'tasks', 'risks']));
         $this->syncBudgetHealth($project->fresh());
 
         $fresh = $project->fresh();

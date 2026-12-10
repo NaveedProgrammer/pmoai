@@ -31,23 +31,48 @@ class TaskController extends Controller
         if ($request->filled('project_id')) {
             $query->where('project_id', $request->project_id);
         }
+        if ($request->filled('project_stage_id')) {
+            $query->where('project_stage_id', $request->project_stage_id);
+        }
         if ($request->filled('search')) {
             $s = $request->search;
             $query->where('title', 'like', "%{$s}%");
         }
         $tasks = $query->latest()->paginate(20)->withQueryString();
         $projects = Project::whereIn('id', $projectIds)->orderBy('name')->get();
+        $stages = collect();
+        if ($request->filled('project_id') && in_array((int) $request->project_id, $projectIds, true)) {
+            $stages = ProjectStage::where('project_id', $request->project_id)
+                ->orderBy('sort_order')
+                ->get(['id', 'name', 'sort_order', 'status']);
+        }
 
-        return view('tasks.index', compact('tasks', 'projects'));
+        return view('tasks.index', compact('tasks', 'projects', 'stages'));
     }
 
     public function myTasks(Request $request)
     {
         $query = Task::with(['project', 'stage'])
             ->where('assigned_user_id', auth()->id());
-        $tasks = $query->latest()->paginate(20);
+        if ($request->filled('project_id')) {
+            $query->where('project_id', $request->project_id);
+        }
+        if ($request->filled('project_stage_id')) {
+            $query->where('project_stage_id', $request->project_stage_id);
+        }
+        if ($request->filled('status')) {
+            $query->where('status', $request->status);
+        }
+        $tasks = $query->latest()->paginate(20)->withQueryString();
+        $projects = Project::whereIn('id', $this->accessibleProjectIds())->orderBy('name')->get();
+        $stages = collect();
+        if ($request->filled('project_id')) {
+            $stages = ProjectStage::where('project_id', $request->project_id)
+                ->orderBy('sort_order')
+                ->get(['id', 'name', 'sort_order', 'status']);
+        }
 
-        return view('tasks.my', compact('tasks'));
+        return view('tasks.my', compact('tasks', 'projects', 'stages'));
     }
 
     public function store(Request $request)

@@ -123,7 +123,6 @@ Each project has tabs across the top. When you take an action (for example mark 
 | Tasks | Full to-do list with the stage name on each row |
 | Charts | Pictures of progress, money, tasks, and risks |
 | Budget & risks | Quick view of spend and risk items |
-| Team & deps | People on the project and links to other projects |
 | Activity | Recent changes |
 | Alerts | Reminders for this project only |
 | AI | AI summary, suggested next steps, history |
@@ -132,8 +131,9 @@ Each project has tabs across the top. When you take an action (for example mark 
 
 ## 6. Tasks (to-dos)
 
-- **Tasks** menu — see work across projects; filter by project, status, or person.  
-- **My tasks** — only what is assigned to you.  
+- **Tasks** menu — see work across projects; filter by **project**, **stage**, status, or search.  
+  First choose a project, then the stage list for that project appears.  
+- **My tasks** — only what is assigned to you; same project and stage filters.  
 - On the project **Tasks** tab — each row shows which **stage** it belongs to; current-stage tasks are highlighted.  
 - New projects get at least **five AI tasks per stage** after create.  
 - Attach a task to a **phase** when it belongs to that step.  
@@ -149,8 +149,10 @@ Phases are the journey of the project, for example: Start → Plan → Deliver �
 - **Stages** in the menu — see phases across many projects.  
 - On the project **Stages** tab — each stage card shows:
   - Progress and status  
+  - Its own **stage health** badge (On Track, Needs Attention, At Risk, Critical, and so on)  
   - How many AI tasks and open risks belong to that stage  
   - A short list of that stage’s tasks and risks (especially useful on the **current** stage)  
+- Stage health **changes per stage** when that stage’s tasks, risks, blockers, or due dates change — one stage can be On Track while another is At Risk.  
 - The stage playbook and priority worklist also focus on the **current stage’s** tasks and risks.  
 - Mark a phase **Completed** only when that step is truly finished.  
 - When you enter the next stage, work from that stage’s prepared tasks and risks.  
@@ -172,17 +174,19 @@ Phases are the journey of the project, for example: Start → Plan → Deliver �
 
 - Add risks with how serious they are (Low to Critical) and whether they are open or closed.  
 - When a project is created, AI also saves **stage risks** (at least five per stage) with an **AI** badge. They belong to a stage so you can review the right ones as you move through the journey.  
+- **Risks** menu — filter by **project** and **stage**; the list is grouped **stage by stage**.  
+- Project **Budget & risks** tab — risks are shown in stage groups, with the current stage highlighted.  
 - Later AI reviews may still add a risk if something is going wrong **now**.  
 - **You** still decide to keep, edit, or close every risk.  
-- Use **Stages** to see risks for one phase, **Budget & risks** for quick actions, or the full Risks menu.
+- Use **Stages** to see risks for one phase, or the full Risks menu for filters across projects.
 
 ---
 
-## 10. Team, people time, and project links
+## 10. People time and project links
 
-- **Team & deps** — who is on the project, and which other projects this one depends on.  
-- **Resources** — the pool of people and how their time is shared across projects.  
-- Clear team and “waiting on” links also help AI give better schedule and risk advice.
+- **Resources** menu — the pool of people and how their time is shared across projects.  
+- **Dependencies** menu — links between projects (“this waits on that”).  
+- These still help AI with schedule and risk advice; they are managed from their own menu pages, not from the project detail tabs.
 
 ---
 

@@ -14,7 +14,6 @@ class ProjectTabRedirect
         'tasks',
         'charts',
         'money',
-        'team',
         'activity',
         'alerts',
         'ai',

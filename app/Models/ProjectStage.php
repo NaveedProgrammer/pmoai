@@ -14,8 +14,13 @@ class ProjectStage extends Model
         'project_id', 'stage_template_id', 'name', 'description', 'milestone_progress', 'mapped_project_status',
         'completion_criteria', 'is_terminal', 'responsible_user_id',
         'planned_start_date', 'planned_completion_date', 'actual_start_date', 'actual_completion_date',
-        'progress', 'status', 'blockers', 'required_resources', 'sort_order',
+        'progress', 'status', 'health', 'blockers', 'required_resources', 'sort_order',
     ];
+
+    public function risks(): HasMany
+    {
+        return $this->hasMany(ProjectRisk::class, 'project_stage_id');
+    }
 
     protected $casts = [
         'planned_start_date' => 'date',

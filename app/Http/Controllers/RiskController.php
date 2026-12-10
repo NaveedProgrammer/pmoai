@@ -6,6 +6,7 @@ use App\Http\Controllers\Concerns\AuthorizesAccessibleProjects;
 use App\Http\Controllers\Concerns\ScopesProjects;
 use App\Models\Project;
 use App\Models\ProjectRisk;
+use App\Models\ProjectStage;
 use App\Services\ActivityLogService;
 use App\Services\NotificationService;
 use App\Support\PmoConstants;
@@ -24,20 +25,33 @@ class RiskController extends Controller
     public function index(Request $request)
     {
         $projectIds = $this->accessibleProjectIds();
-        $query = ProjectRisk::with('project')->whereIn('project_id', $projectIds);
+        $query = ProjectRisk::with(['project', 'stage'])->whereIn('project_id', $projectIds);
         if ($request->filled('status')) {
             $query->where('status', $request->status);
         }
+        if ($request->filled('project_id')) {
+            $query->where('project_id', $request->project_id);
+        }
+        if ($request->filled('project_stage_id')) {
+            $query->where('project_stage_id', $request->project_stage_id);
+        }
         $risks = $query->latest()->paginate(20)->withQueryString();
-        $projects = Project::whereIn('id', $projectIds)->get();
+        $projects = Project::whereIn('id', $projectIds)->orderBy('name')->get();
+        $stages = collect();
+        if ($request->filled('project_id') && in_array((int) $request->project_id, $projectIds, true)) {
+            $stages = ProjectStage::where('project_id', $request->project_id)
+                ->orderBy('sort_order')
+                ->get(['id', 'name', 'sort_order', 'status']);
+        }
 
-        return view('risks.index', compact('risks', 'projects'));
+        return view('risks.index', compact('risks', 'projects', 'stages'));
     }
 
     public function store(Request $request)
     {
         $data = $request->validate([
             'project_id' => 'required|exists:projects,id',
+            'project_stage_id' => 'nullable|exists:project_stages,id',
             'title' => 'required|string|max:255',
             'description' => 'nullable|string',
             'type' => 'nullable|in:Risk,Issue',

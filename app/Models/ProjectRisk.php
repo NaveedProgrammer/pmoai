@@ -27,6 +27,11 @@ class ProjectRisk extends Model
         return $this->belongsTo(Project::class);
     }
 
+    public function stage(): BelongsTo
+    {
+        return $this->belongsTo(ProjectStage::class, 'project_stage_id');
+    }
+
     public function isOpen(): bool
     {
         return in_array($this->status, ['Open', 'In Progress'], true);

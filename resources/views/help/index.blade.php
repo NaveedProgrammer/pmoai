@@ -112,7 +112,6 @@
                             <li><strong>Tasks</strong> — Work on this project</li>
                             <li><strong>Charts</strong> — Visual progress, budget, tasks, risks</li>
                             <li><strong>Budget & risks</strong> — Spend and risk shortcuts</li>
-                            <li><strong>Team & deps</strong> — Members and dependencies</li>
                             <li><strong>Activity</strong> — Change history</li>
                             <li><strong>Alerts</strong> — Notifications for this project</li>
                             <li><strong>AI</strong> — Brief, worklist, analysis history</li>

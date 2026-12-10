@@ -181,7 +181,6 @@
         ['slug' => 'tasks', 'pane' => 'tab-work', 'label' => 'Tasks'],
         ['slug' => 'charts', 'pane' => 'tab-charts', 'label' => 'Charts'],
         ['slug' => 'money', 'pane' => 'tab-money', 'label' => 'Budget & risks'],
-        ['slug' => 'team', 'pane' => 'tab-team', 'label' => 'Team & deps'],
         ['slug' => 'activity', 'pane' => 'tab-activity', 'label' => 'Activity'],
         ['slug' => 'alerts', 'pane' => 'tab-alerts', 'label' => 'Alerts', 'badge' => $projectNotifications->where('is_read', false)->count()],
         ['slug' => 'ai', 'pane' => 'tab-ai', 'label' => 'AI'],
@@ -305,15 +304,19 @@
                 @endphp
                 <section class="col-md-6 col-lg-4">
                     <section class="pmo-card p-3 h-100 {{ $isCurrentStage ? 'border border-primary' : '' }}">
-                        <div class="d-flex justify-content-between align-items-start mb-2">
+                        <div class="d-flex justify-content-between align-items-start mb-2 gap-2">
                             <h6 class="fw-semibold mb-0">{{ $stage->name }}</h6>
-                            <span class="badge text-bg-light border">{{ $stage->status }}</span>
+                            <div class="d-flex flex-column align-items-end gap-1">
+                                <span class="badge text-bg-light border">{{ $stage->status }}</span>
+                                @include('partials.project-health-badge', ['health' => $stage->health ?: 'Insufficient Data'])
+                            </div>
                         </div>
                         @if($isCurrentStage)
                             <p class="small text-primary mb-2"><i class="bi bi-geo-alt me-1"></i>Current stage — work these tasks and risks now</p>
                         @endif
                         <section class="pmo-progress mb-2"><span style="width:{{ $stage->progress }}%"></span></section>
                         <p class="small mb-1"><span class="text-muted">Progress:</span> {{ $stage->progress }}%</p>
+                        <p class="small mb-1"><span class="text-muted">Stage health:</span> updates from this stage’s tasks, risks, and blockers</p>
                         <p class="small mb-1"><span class="text-muted">AI plan:</span> {{ $stageTasks->count() }} tasks · {{ $openStageRisks->count() }} open risks</p>
                         @if($stage->planned_completion_date)
                             <p class="small mb-1"><span class="text-muted">Target:</span> {{ $stage->planned_completion_date->format('M d, Y') }}</p>
@@ -488,86 +491,58 @@
                 <a class="small" href="{{ route('expenses.index',['project_id'=>$project->id]) }}">Add expense →</a>
             </section>
             <section class="col-lg-6">
-                <h6 class="fw-semibold">Risks</h6>
-                <p class="small text-muted mb-1">Active: <strong>{{ $project->risks->filter->isOpen()->count() }}</strong> · Resolved: <strong>{{ $project->risks->filter(fn($r)=>in_array($r->status,['Resolved','Closed'],true))->count() }}</strong></p>
-                <section class="pmo-card table-responsive">
-                    <table class="table table-compact mb-0">
-                        <thead><tr><th>Code</th><th>Title</th><th>Severity</th><th>Status</th><th></th></tr></thead>
-                        <tbody>
-                        @forelse($project->risks->sortByDesc(fn($r)=>$r->isOpen()) as $risk)
-                            <tr @class(['table-success'=>in_array($risk->status,['Resolved','Closed'],true)])>
-                                <td class="small text-muted">{{ $risk->risk_code }}</td>
-                                <td>
-                                    {{ $risk->title }}
-                                    @if($risk->ai_suggested)<span class="badge text-bg-primary ms-1" style="font-size:.65rem">AI</span>@endif
-                                </td>
-                                <td>{{ $risk->severity }}</td>
-                                <td class="small">{{ $risk->status }}</td>
-                                <td class="text-end text-nowrap">
-                                    <button type="button" class="btn btn-sm btn-link py-0" data-bs-toggle="modal" data-bs-target="#editRisk{{ $risk->id }}">Edit</button>
-                                    @if(!in_array($risk->status, ['Resolved','Closed'], true))
-                                        <form method="post" action="{{ route('risks.status', $risk) }}" class="d-inline">@csrf @method('PATCH') @include('partials.project-return-tab')
-                                            <input type="hidden" name="status" value="Resolved">
-                                            <button class="btn btn-sm btn-success py-0">Resolve</button>
-                                        </form>
-                                    @endif
-                                </td>
-                            </tr>
-                        @empty
-                            <tr><td colspan="5" class="text-muted small">None yet</td></tr>
-                        @endforelse
-                        </tbody>
-                    </table>
-                </section>
-                <a class="small" href="{{ route('risks.index') }}">Add risk →</a>
-            </section>
-        </section>
-    </section>
-
-    <section class="tab-pane fade @if($activeProjectTab === 'team') show active @endif" id="tab-team" role="tabpanel">
-        <section class="row g-3">
-            <section class="col-lg-6">
-                <h6 class="fw-semibold">Team members</h6>
-                <ul class="list-group pmo-card">
-                    @forelse($project->members as $m)
-                        <li class="list-group-item d-flex justify-content-between small">
-                            <span>{{ $m->user?->name ?? 'Unknown' }}</span>
-                            <span class="text-muted">{{ $m->role }}</span>
-                        </li>
-                    @empty
-                        <li class="list-group-item text-muted small">No members listed.</li>
-                    @endforelse
-                </ul>
-                @if($project->resourceAllocations->isNotEmpty())
-                    <h6 class="fw-semibold mt-3">Resources</h6>
-                    <ul class="list-group pmo-card">
-                        @foreach($project->resourceAllocations as $alloc)
-                            <li class="list-group-item small d-flex justify-content-between">
-                                <span>{{ $alloc->resource?->name }}</span>
-                                <span class="text-muted">{{ $alloc->allocation_percent }}%</span>
-                            </li>
-                        @endforeach
-                    </ul>
-                @endif
-            </section>
-            <section class="col-lg-6">
-                <h6 class="fw-semibold">Dependencies</h6>
-                <p class="small text-muted mb-1">Depends on</p>
-                <ul class="list-group pmo-card mb-3">
-                    @forelse($project->incomingDependencies as $dep)
-                        <li class="list-group-item small">{{ $dep->sourceProject?->name ?? '—' }} <span class="text-muted">({{ $dep->status }})</span></li>
-                    @empty
-                        <li class="list-group-item text-muted small">None</li>
-                    @endforelse
-                </ul>
-                <p class="small text-muted mb-1">Blocks</p>
-                <ul class="list-group pmo-card">
-                    @forelse($project->outgoingDependencies as $dep)
-                        <li class="list-group-item small">{{ $dep->dependentProject?->name ?? '—' }} <span class="text-muted">({{ $dep->status }})</span></li>
-                    @empty
-                        <li class="list-group-item text-muted small">None</li>
-                    @endforelse
-                </ul>
+                <h6 class="fw-semibold">Risks by stage</h6>
+                <p class="small text-muted mb-2">Active: <strong>{{ $project->risks->filter->isOpen()->count() }}</strong> · Resolved: <strong>{{ $project->risks->filter(fn($r)=>in_array($r->status,['Resolved','Closed'],true))->count() }}</strong></p>
+                @php
+                    $risksByStage = $project->risks->groupBy(function ($risk) use ($project) {
+                        $stage = $project->stages->firstWhere('id', $risk->project_stage_id);
+                        return $stage?->name ?: 'No stage linked';
+                    });
+                @endphp
+                @forelse($risksByStage as $stageName => $stageRisks)
+                    @php
+                        $isCurrentRiskStage = $stageName === $project->current_stage;
+                    @endphp
+                    <section class="pmo-card mb-2 {{ $isCurrentRiskStage ? 'border border-primary' : '' }}">
+                        <div class="px-3 pt-2 pb-1 d-flex justify-content-between align-items-center">
+                            <p class="small fw-semibold mb-0">
+                                {{ $stageName }}
+                                @if($isCurrentRiskStage)<span class="badge text-bg-primary ms-1">Current</span>@endif
+                            </p>
+                            <span class="small text-muted">{{ $stageRisks->filter->isOpen()->count() }} open</span>
+                        </div>
+                        <section class="table-responsive">
+                            <table class="table table-compact mb-0">
+                                <thead><tr><th>Code</th><th>Title</th><th>Severity</th><th>Status</th><th></th></tr></thead>
+                                <tbody>
+                                @foreach($stageRisks->sortByDesc(fn($r)=>$r->isOpen()) as $risk)
+                                    <tr @class(['table-success'=>in_array($risk->status,['Resolved','Closed'],true)])>
+                                        <td class="small text-muted">{{ $risk->risk_code }}</td>
+                                        <td>
+                                            {{ $risk->title }}
+                                            @if($risk->ai_suggested)<span class="badge text-bg-primary ms-1" style="font-size:.65rem">AI</span>@endif
+                                        </td>
+                                        <td>{{ $risk->severity }}</td>
+                                        <td class="small">{{ $risk->status }}</td>
+                                        <td class="text-end text-nowrap">
+                                            <button type="button" class="btn btn-sm btn-link py-0" data-bs-toggle="modal" data-bs-target="#editRisk{{ $risk->id }}">Edit</button>
+                                            @if(!in_array($risk->status, ['Resolved','Closed'], true))
+                                                <form method="post" action="{{ route('risks.status', $risk) }}" class="d-inline">@csrf @method('PATCH') @include('partials.project-return-tab')
+                                                    <input type="hidden" name="status" value="Resolved">
+                                                    <button class="btn btn-sm btn-success py-0">Resolve</button>
+                                                </form>
+                                            @endif
+                                        </td>
+                                    </tr>
+                                @endforeach
+                                </tbody>
+                            </table>
+                        </section>
+                    </section>
+                @empty
+                    <section class="pmo-card p-3 text-muted small">None yet</section>
+                @endforelse
+                <a class="small" href="{{ route('risks.index', ['project_id' => $project->id]) }}">Open risks page →</a>
             </section>
         </section>
     </section>
