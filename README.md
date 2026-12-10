@@ -84,6 +84,59 @@ If auto AI refresh is on, updating tasks or risks can quietly request a new AI l
 
 ---
 
+## Main files for MySQL and AI (short map)
+
+This is only the **important** parts. Think of it as: **screens ask → AI files talk to Groq/OpenAI → MySQL files save and reload the results.**
+
+### How they connect (simple flow)
+
+1. You click Analyze, AI check, or Chat on a screen.  
+2. `routes/web.php` sends that click to `AIAnalysisController`.  
+3. The controller reads project facts from MySQL through model files (Project, Task, Risk, and so on).  
+4. `AiProviderService` chooses Groq or OpenAI and sends the summary to AI.  
+5. The reply is checked, then saved again in MySQL (AI analysis tables, optional risks, alerts).  
+6. Home / project AI tab / chat shows what was saved.
+
+### MySQL-related files (store and read data)
+
+| File / folder | Purpose |
+|---------------|---------|
+| `database/migrations/` | Creates the MySQL tables (projects, tasks, money, risks, AI results, alerts). |
+| `database/migrations/…_create_pmo_core_tables.php` | Main project tables (portfolios, projects, stages, tasks). |
+| `database/migrations/…_create_pmo_resources_finance_tables.php` | Money, resources, and related tables. |
+| `database/migrations/…_create_pmo_ai_notification_tables.php` | AI result tables and notifications. |
+| `database/seeders/PmoDemoSeeder.php` | Puts sample project data in MySQL for demos. |
+| `database/seeders/RolePermissionSeeder.php` | Puts roles and access rules in MySQL. |
+| `app/Models/Project.php` | Reads/writes one project’s main record. |
+| `app/Models/Task.php` | Reads/writes tasks. |
+| `app/Models/ProjectRisk.php` | Reads/writes risks (including AI-suggested ones). |
+| `app/Models/ProjectExpense.php` | Reads/writes spending. |
+| `app/Models/AiAnalysisRun.php` | Saves each full AI run (portfolio-wide). |
+| `app/Models/AiProjectAnalysis.php` | Saves each project’s AI brief and ranking details. |
+| `app/Models/PmoNotification.php` | Saves alerts shown under the bell / Alerts tab. |
+| `app/Models/Setting.php` | Saves company and AI choices used by the app. |
+
+### AI-related files (ask AI and use the reply)
+
+| File | Purpose |
+|------|---------|
+| `app/Http/Controllers/AIAnalysisController.php` | Main door for Analyze, project AI check, chat, and connection test. |
+| `app/Services/AiProviderService.php` | Picks Groq or OpenAI and knows how to call that service. |
+| `app/Services/ProjectAiAnalysisScheduler.php` | Decides when automatic AI refresh should run after updates. |
+| `app/Jobs/RunProjectAiAnalysisJob.php` | Runs a single project AI review in the background when queued. |
+| `app/Services/AiDetectedRiskService.php` | Turns AI risk ideas into risk records for people to review. |
+| `app/Services/AiDashboardSummaryService.php` | Helps Home show a short AI-style summary. |
+| `app/Services/GroqRateLimitService.php` | Helps when Groq is busy (“try again later” style protection). |
+| `app/Console/Commands/PmoAnalyzeCommand.php` | Lets IT run portfolio AI from the server when needed. |
+| `public/js/pmo.js` | Chat button on the screen — sends your question and shows the reply. |
+| `config/services.php` | Holds AI service settings the app reads (with server secrets). |
+
+### One-line picture
+
+**MySQL files = memory of the PMO** · **AI files = advisor that reads that memory and writes advice back into it.**
+
+---
+
 ## Main areas of the product
 
 | Area | In plain words |
