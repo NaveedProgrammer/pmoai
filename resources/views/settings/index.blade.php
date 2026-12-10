@@ -81,10 +81,11 @@
 </form>
 </section></section>
 </section>
+@include('settings.partials.stage-templates', ['stages' => $stages])
 <section class="pmo-card p-3 mt-3"><h6>Priority Scoring Weights (must total 100%)</h6>
 <form method="post" action="{{ route('settings.priority') }}" class="row g-2">@csrf @method('PUT')
 @foreach($weights as $key=>$value)
-<section class="col-md-3"><label class="small text-muted">{{ str_replace('_',' ',$key) }}</label><input class="form-control" type="number" step="0.01" name="weights[{{ $key }}]" value="{{ $value }}"></section>
+<section class="col-md-3"><label class="small text-muted">{{ str_replace('_',' ',$key) }}</label><input class="form-control" type="number" step="0.01" min="0" max="100" name="weights[{{ $key }}]" value="{{ $value }}" data-pmo-percent></section>
 @endforeach
 <section class="col-12"><button class="btn btn-outline-primary btn-sm">Save Weights</button></section>
 </form></section>

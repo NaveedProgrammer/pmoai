@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Support\Percent;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -13,9 +15,9 @@ class Project extends Model
     use SoftDeletes;
 
     protected $fillable = [
-        'project_code', 'name', 'description', 'portfolio_id', 'project_manager_id',
+        'project_code', 'name', 'description', 'features', 'portfolio_id', 'project_manager_id',
         'client_name', 'start_date', 'planned_completion_date', 'actual_completion_date',
-        'estimated_budget', 'actual_cost', 'progress', 'manual_progress', 'current_stage',
+        'estimated_budget', 'actual_cost', 'progress', 'manual_progress', 'current_stage', 'current_project_stage_id',
         'business_importance', 'status', 'project_health', 'notes', 'last_project_update',
         'ai_analysis_pending',
     ];
@@ -45,6 +47,11 @@ class Project extends Model
     public function stages(): HasMany
     {
         return $this->hasMany(ProjectStage::class)->orderBy('sort_order');
+    }
+
+    public function currentProjectStage(): BelongsTo
+    {
+        return $this->belongsTo(ProjectStage::class, 'current_project_stage_id');
     }
 
     public function tasks(): HasMany
@@ -142,5 +149,13 @@ class Project extends Model
         }
 
         return $this->members()->where('user_id', $user->id)->exists();
+    }
+
+    protected function progress(): Attribute
+    {
+        return Attribute::make(
+            get: fn ($value) => Percent::clamp($value ?? 0),
+            set: fn ($value) => Percent::clamp($value ?? 0),
+        );
     }
 }

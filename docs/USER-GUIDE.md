@@ -1,441 +1,293 @@
-# PMO AI — Complete User Guide (A to Z)
+# PMO AI — User Guide
 
-**Intelligent Project Management** — track portfolios, projects, budget, tasks, and risks, then use AI to prioritize work and spot problems early.
+**Intelligent Project Management** — manage portfolios and projects (tasks, budget, risks, reports) and use AI to rank priorities and suggest what to do next.
 
-This guide is written for **project managers**, **team members**, and **administrators**. Technical setup lives in [README.md](../README.md).
-
----
-
-## Table of contents
-
-1. [Getting started](#1-getting-started)  
-2. [Signing in and navigation](#2-signing-in-and-navigation)  
-3. [Home (dashboard)](#3-home-dashboard)  
-4. [Portfolios](#4-portfolios)  
-5. [Projects](#5-projects)  
-6. [Project detail tabs](#6-project-detail-tabs)  
-7. [Tasks](#7-tasks)  
-8. [Stages (project phases)](#8-stages-project-phases)  
-9. [Budget and expenses](#9-budget-and-expenses)  
-10. [Risks and issues](#10-risks-and-issues)  
-11. [Team, resources, and dependencies](#11-team-resources-and-dependencies)  
-12. [AI analysis and priorities](#12-ai-analysis-and-priorities)  
-13. [AI chat assistant](#13-ai-chat-assistant)  
-14. [Notifications and alerts](#14-notifications-and-alerts)  
-15. [Reports](#15-reports)  
-16. [AI Insights](#16-ai-insights)  
-17. [Settings (administrators)](#17-settings-administrators)  
-18. [Roles and who can do what](#18-roles-and-who-can-do-what)  
-19. [Tips for good results](#19-tips-for-good-results)  
-20. [Glossary](#20-glossary)  
+This guide is for **project managers**, **team members**, and **administrators**.  
+Technical overview and presentation Q&A: [README.md](../README.md).
 
 ---
 
-## 1. Getting started
+## Quick start (about 10 minutes)
 
-### What you need
+1. Sign in with the email and password from your administrator.  
+2. Open **Home** — read the AI brief and the priority list (**#1** = focus first).  
+3. Open the **#1** project.  
+4. Read the **AI** tab and the **Alerts** tab.  
+5. Update one task or risk (if you have permission).  
+6. Open the blue **chat** button and ask: *What should I focus on today?*
 
-- A browser (Chrome, Edge, or Firefox recommended).  
-- Login credentials from your administrator.  
-- For **live AI**: your organization must configure a Groq API key on the server (you do not enter this in the app).
+**Demo logins (local / training only)**  
+- Administrator — `admin@pmoai.com` / `Admin@12345`  
+- Project Manager — `pm@pmoai.com` / `password`  
+- Team member — `dev1@pmoai.com` / `password`  
 
-### First login (demo / local)
-
-After `php artisan migrate --seed`, you can use:
-
-| Role | Email | Password |
-|------|--------|----------|
-| Administrator | `admin@pmoai.com` | `Admin@12345` |
-| Project Manager | `pm@pmoai.com` | `password` |
-| Team member | `dev1@pmoai.com` | `password` |
-
-Change passwords in production.
-
-### Recommended first 10 minutes
-
-1. Open **Home** — read the priority list and AI brief.  
-2. Open the **#1 ranked project**.  
-3. Read the **AI** tab and **Alerts** tab.  
-4. Update one **task** or **risk** to see automatic refresh (if enabled).  
-5. Click the blue **chat** button and ask: *“What should I focus on today?”*
+Change these passwords in any real environment.
 
 ---
 
-## 2. Signing in and navigation
+## 1. Sign in and find your way
 
-### Sign in
+**Sign in**  
+Go to the login page, enter email and password, then you land on **Home**.
 
-1. Go to your site URL (e.g. `https://yoursite.com/login`).  
-2. Enter email and password.  
-3. You land on **Home**.
+**Sidebar**
 
-### Sidebar menu
+| Menu | What it is for |
+|------|----------------|
+| Home | KPIs, priority ranking, AI decision brief |
+| Projects | List, create, and open projects |
+| Tasks | All tasks; filter or open My tasks |
+| Budget | Record and review expenses |
+| Risks | Risk and issue register |
+| AI Insights | Full portfolio AI report and charts |
+| Help | This guide inside the app |
+| Portfolios | Groups of related projects |
+| Reports | Standard reports and exports |
+| Settings | Admin: company, AI, users, roles |
 
-| Menu | Purpose |
-|------|---------|
-| **Home** | Dashboard, KPIs, priority ranking, AI decision brief |
-| **Projects** | List, create, and open projects |
-| **Tasks** | All tasks across projects |
-| **Budget** | Record and review expenses |
-| **Risks** | Risk & issue register |
-| **AI Insights** | Full portfolio AI report and charts |
-| **Help** | This guide inside the app |
-| **Portfolios** | Program / portfolio groups |
-| **Reports** | Standard reports and exports |
-| **Settings** | Admin: company, AI, users, roles |
-
-### Top bar
-
-- **Help** (?) — User guide.  
-- **Chat** — Portfolio AI assistant.  
-- **Bell** — All notifications.  
-- **Profile** — Profile, password, logout.
+**Top bar**  
+Help · Chat · Notifications (bell) · Profile / password / logout
 
 ---
 
-## 3. Home (dashboard)
+## 2. Home (dashboard)
 
-### What you see
+You will usually see:
 
-- **KPI cards** — Active projects, need attention, budget used, total projects.  
-- **AI Decision Brief** — Executive-style summary from the latest analysis.  
-- **Priority ranking** — Projects ordered **#1, #2, #3…** (#1 = highest urgency).  
-- **Charts** — Status and health at a glance.
+- KPI cards (active projects, need attention, budget used, totals)  
+- **AI Decision Brief** — short executive summary from the latest analysis  
+- **Priority ranking** — projects ordered **#1, #2, #3…**  
+- Simple charts for status and health  
 
-### Actions
+**Useful actions**
 
-| Button | What it does |
-|--------|----------------|
-| **Run AI Analysis** | Re-runs portfolio-wide AI ranking (use after major updates). |
-| **View insights** | Opens **AI Insights** for more detail. |
-| **Open** (on a row) | Opens that project. |
+| Action | Meaning |
+|--------|---------|
+| Run AI Analysis | Refresh portfolio-wide ranking after big updates |
+| View insights | Open AI Insights for more detail |
+| Open (on a row) | Go to that project |
 
-### Quick start panel
-
-On first visits, Home may show a **Quick start** checklist. Dismiss it with **Got it**; restore it from **Help → Show quick start on Home again**.
+A **Quick start** checklist may appear on first visits. Dismiss it when ready; you can restore it from Help.
 
 ---
 
-## 4. Portfolios
+## 3. Portfolios
 
-Portfolios group related projects (e.g. “Digital Transformation”).
+Portfolios group related projects (for example “Digital Transformation”).
 
-### Portfolio list
-
-- Search by name or code.  
+- Search and open portfolios.  
 - **Add Portfolio** (PM / Admin).  
-- **Analyze Portfolio** — AI summary for projects in that portfolio.  
-- **Projects by priority rank** — Dropdown to jump to a ranked project (after AI has run).
-
-### Portfolio detail
-
-- KPIs (active, delayed, critical, average progress).  
-- **Portfolio AI analysis** — Executive summary and recommended focus.  
-- **Projects table** — Sorted by AI priority rank when available.
+- **Analyze Portfolio** — AI summary for that group.  
+- After AI has run, use **Projects by priority rank** to jump to a ranked project.  
+- Portfolio detail shows KPIs, AI summary, and the projects table.
 
 ---
 
-## 5. Projects
+## 4. Projects
 
-### Project list
+**List**  
+Filter and search projects you are allowed to see. Create a **New project** with name, portfolio, manager, description, budget, and dates.
 
-- Filter and search projects you are allowed to see.  
-- **New project** — Name, portfolio, PM, description, budget, dates.  
-- **Description matters** — AI uses it for intake analysis and risks.
+**Tip:** Write a clear **description** (scope, systems, constraints). AI uses it for intake analysis and risk ideas.
 
-### Creating a project
-
-1. Click **New project**.  
-2. Fill **name**, **portfolio**, **planned budget**, **deadline**, and a clear **description** (scope, systems, constraints).  
-3. Save — AI may queue an intake analysis automatically.
-
-### Project header actions
+**Header actions on a project**
 
 | Action | Purpose |
 |--------|---------|
-| **Project report** | Charts, budget, risks, print/PDF-friendly report |
-| **AI check** | Run AI for this project in its portfolio context |
-| **Back** | Return to project list |
+| Project report | Charts, budget, risks, print-friendly report |
+| AI check | Run AI for this project |
+| Back | Return to the project list |
 
 ---
 
-## 6. Project detail tabs
+## 5. Project tabs (one place for everything)
 
-Each project opens with tabs. The URL can include `?tab=` so actions (e.g. mark alert read) **keep you on the same tab**.
+Each project has tabs. The address can include a tab name so actions (such as marking an alert read) **keep you on the same tab**.
 
-| Tab | Slug in URL | What it’s for |
-|-----|-------------|----------------|
-| **Overview** | *(default)* | Description, budget tiles, save project details |
-| **Stages** | `?tab=stages` | Phase playbook and stage status |
-| **Tasks** | `?tab=tasks` | Tasks for this project |
-| **Charts** | `?tab=charts` | Progress, budget, tasks, risks visuals |
-| **Budget & risks** | `?tab=money` | Spend summary and risk list shortcuts |
-| **Team & deps** | `?tab=team` | Members, resources, dependencies |
-| **Activity** | `?tab=activity` | Recent change log |
-| **Alerts** | `?tab=alerts` | Notifications for this project |
-| **AI** | `?tab=ai` | AI brief, worklist, history, chat hint |
-
-**Example:** Alerts tab link: `/projects/12?tab=alerts`
+| Tab | Purpose |
+|-----|---------|
+| Overview | Description, budget tiles, save project details |
+| Stages | Phase playbook and stage status |
+| Tasks | Tasks for this project |
+| Charts | Progress, budget, tasks, risks visuals |
+| Budget & risks | Spend summary and risk shortcuts |
+| Team & deps | Members, resources, dependencies |
+| Activity | Recent change log |
+| Alerts | Notifications for this project |
+| AI | AI brief, worklist, history, chat hint |
 
 ---
 
-## 7. Tasks
+## 6. Tasks
 
-### All tasks page
-
-- Filter by project, status, assignee.  
-- **My tasks** — Tasks assigned to you.
-
-### On the project **Tasks** tab
-
-- Quick status changes (e.g. mark **Completed**).  
-- **Manage tasks** — Full task list with edit modals.  
-- Link tasks to a **stage** when relevant.
-
-### Good practice
-
-- Set **blocker** text when status is blocked.  
-- Completing tasks updates **project progress** (unless manual progress is enabled on Overview).
+- **Tasks** menu — all tasks with filters (project, status, assignee).  
+- **My tasks** — only items assigned to you.  
+- On the project **Tasks** tab — quick status updates and full edit where allowed.  
+- Link a task to a **stage** when it belongs to a phase.  
+- If work is blocked, write a clear **blocker** note.  
+- Completing tasks updates **project progress** (unless manual progress is turned on in Overview).
 
 ---
 
-## 8. Stages (project phases)
+## 7. Stages (phases)
 
-Stages follow your PMO template (e.g. Initiation → Planning → Execution → Testing → Closure).
+Stages follow your PMO template (for example Initiation → Planning → Execution → Testing → Closure).
 
-### Stages list (menu)
-
-- Cross-project view of phase status.
-
-### On project **Stages** tab
-
-- Playbook steps for the current phase.  
-- Edit stage: status, progress %, blockers.  
-- Mark stage **Completed** at 100% when the phase is done.
-
-Blocked stages with clear **blocker** notes help AI and reports stay accurate.
+- **Stages** menu — see phase status across projects.  
+- On the project **Stages** tab — playbook steps, status, progress %, blockers.  
+- Mark a stage **Completed** at 100% when that phase is truly done.  
+- Clear blocker notes help both people and AI stay accurate.
 
 ---
 
-## 9. Budget and expenses
+## 8. Budget and expenses
 
-### Budget menu (expenses)
-
-- Record expenses by project and category.  
-- Actual spend rolls into project **actual cost** and utilization.
-
-### On project **Overview**
-
-- Planned budget vs actual spend.  
-- Update **estimated budget** when plans change (optional reason is logged in history).
-
-### Charts
-
-- Project **Charts** tab and **Project report** show estimated vs actual and spend by category.
+- **Budget** menu — record expenses by project and category.  
+- Spend rolls into **actual cost** and utilization on the project.  
+- **Overview** shows planned vs actual; update estimated budget when plans change.  
+- **Charts** tab and **Project report** show estimated vs actual and spend by category.
 
 ---
 
-## 10. Risks and issues
+## 9. Risks and issues
 
-### Risks register
-
-- Add, edit, resolve risks.  
-- Severity: Low / Medium / High / Critical.  
-- Status: Open, In progress, Resolved, Closed, etc.
-
-### AI-suggested risks
-
-- After analysis, new items may appear with an **AI** badge (`ai_suggested`).  
-- **You** confirm, edit, or resolve them — AI does not close risks automatically.
-
-### On project **Budget & risks** tab
-
-- Quick resolve actions and link to full risk register.
+- Add, edit, and resolve risks with severity (Low → Critical) and status (Open, In progress, Resolved, Closed, and similar).  
+- After AI analysis, some items may appear with an **AI** badge. **You** confirm, edit, or close them — AI does not close risks by itself.  
+- Use the project **Budget & risks** tab for quick actions and links to the full register.
 
 ---
 
-## 11. Team, resources, and dependencies
+## 10. Team, resources, and dependencies
 
-### Team & deps tab (project)
-
-- **Members** on the project.  
-- **Dependencies** between projects (e.g. “We need Project A before we integrate”).
-
-### Resources menu
-
-- Resource pool and allocations (who is assigned how much %).
-
-Dependencies and allocations feed AI context for scheduling and risk calls.
+- **Team & deps** tab — project members and links to other projects.  
+- **Resources** menu — resource pool and how much of each person’s time is allocated.  
+- Dependencies and allocations also feed AI context for schedule and risk advice.
 
 ---
 
-## 12. AI analysis and priorities
+## 11. AI analysis and priorities
 
-### How priority rank works
+**How ranking works**
 
-1. You run **Run AI Analysis** (Home) or **Analyze Portfolio** / **AI check** (project).  
-2. The system sends project metrics (tasks, risks, budget, stages) to the AI.  
-3. AI returns a **priority rank** per project (**#1 = most urgent**).  
-4. Ranks appear on Home, AI Insights, portfolio pages, and project AI tab.
+1. Someone with permission runs **Run AI Analysis** (Home), **Analyze Portfolio**, or **AI check** (project).  
+2. The system sends project metrics and context to the AI provider (Groq by default, or OpenAI if selected).  
+3. AI returns a **priority rank** and narrative (**#1** = most urgent).  
+4. Ranks appear on Home, AI Insights, portfolios, and the project AI tab.
 
-### Automatic refresh
+**Automatic refresh**  
+If automatic analysis is on in Settings, edits to tasks, risks, stages, or budget can queue a short delayed re-analysis. You may see a message that AI is reading the project.
 
-If **Automatic analysis** is on in Settings, edits to tasks, risks, stages, or budget can queue a **debounced** re-analysis (usually within about a minute). You may see “AI is reading your project…” on the project page.
+**When to run AI manually**  
+After bulk task updates, major risk changes, before a steering meeting, or when the priority list looks stale.
 
-### When to run AI manually
-
-- After bulk task updates.  
-- After closing major risks.  
-- Before a steering meeting.  
-- When priority list looks stale.
-
-### Without an API key
-
-The app runs with **demo AI data** from seeders; live rankings and chat need `GROQ_API_KEY` on the server.
+**Without an API key**  
+The app can still show **demo AI data** from sample seed content. Live ranking and chat need a configured provider key on the server.
 
 ---
 
-## 13. AI chat assistant
+## 12. AI chat assistant
 
-### Portfolio chat (any page)
+**Portfolio chat (any page)**  
+Use the blue chat button or the top-bar chat icon. Ask about priorities, budgets, and risks across projects you can access.
 
-- Click the blue **chat** button (bottom-right) or top bar chat icon.  
-- Ask about priorities, budgets, risks across **projects you can access**.
+**Project chat (project page only)**  
+Answers stay focused on **that project only**.
 
-### Project chat (project page only)
-
-- Same button, but answers are **scoped to that project only**.
-
-### Example questions
+**Good example questions**
 
 - Which project should I focus on first?  
 - What blockers are open on this project?  
 - How does actual spend compare to budget?  
-- Summarize risks for the steering deck.
+- Summarize risks for a steering meeting.
 
-Replies use markdown (lists, bold) for readability.
-
----
-
-## 14. Notifications and alerts
-
-### Bell (top bar)
-
-- All your notifications; open full list from the dropdown.
-
-### Project **Alerts** tab
-
-- Notifications tied to this project only.  
-- **Mark read** — stays on Alerts tab (`?tab=alerts`).  
-- Types include: AI attention, priority changes, new AI risks, stage changes, deadline warnings.
-
-### All notifications page
-
-- Filter and **mark all read**.
+Replies are formatted for easy reading (lists and emphasis).
 
 ---
 
-## 15. Reports
+## 13. Notifications and alerts
 
-### Reports hub
-
-- Tiles for report types (portfolio summary, resource allocation, AI priority, etc.).  
-- Some reports support **print** or **CSV** download.
-
-### Project report
-
-From a project: **Project report** / **Open project report** → completion-style report with:
-
-- Overview KPIs and charts  
-- Budget and risk summaries  
-- Phase table  
-- **Print report** and **Download CSV**
-
-Works for in-progress projects (live snapshot), not only completed ones.
+- **Bell** — all your notifications; open the full list from the dropdown.  
+- **Alerts** tab on a project — only that project’s alerts; marking read keeps you on Alerts.  
+- Typical types: AI attention, priority changes, new AI risks, stage changes, deadline warnings.  
+- **All notifications** page — filter and mark all read.
 
 ---
 
-## 16. AI Insights
+## 14. Reports
 
-Deeper portfolio view than Home:
+**Reports hub**  
+Tiles for portfolio summary, resource allocation, AI priority, and similar reports. Some support print or CSV.
+
+**Project report**  
+From a project, open **Project report** for KPIs, charts, budget and risk summaries, phase table, print, and CSV. This works as a **live snapshot** for in-progress projects, not only completed ones.
+
+---
+
+## 15. AI Insights
+
+Deeper than Home for portfolio reviews:
 
 - Priority table with health and risk level  
 - Charts of scores and distribution  
-- Link to latest analysis run  
+- Link to the latest analysis run  
 
-Use this before executive or portfolio review meetings.
-
----
-
-## 17. Settings (administrators)
-
-**Settings** → tabs:
-
-### General & AI
-
-- App name, company, currency, timezone  
-- Budget and deadline warning thresholds  
-- AI model name, analysis interval, auto-analysis on/off  
-- **Test Connection** — verifies Groq API  
-- **Clear AI cooldown cache** — if users see stale “rate limit” messages  
-
-Groq **API key** is only in server `.env`, not in the browser.
-
-### Priority weights
-
-- Sliders must total **100%** — drives baseline scoring before AI narrative.
-
-### Users / Roles
-
-- Create users, assign roles, toggle active.  
-- Customize role permissions.
+Use this before executive or portfolio meetings.
 
 ---
 
-## 18. Roles and who can do what
+## 16. Settings (administrators)
+
+Typical Settings areas:
+
+- **General & AI** — app name, company, currency, timezone, warning thresholds, AI provider/model options, auto-analysis, test connection, clear AI cooldown if needed. API keys stay on the server, not in the browser.  
+- **Priority weights** — sliders that should total 100%; they shape baseline scoring before the AI narrative.  
+- **Stage templates** — define the default lifecycle phases for new projects.  
+- **Users / Roles** — create users, assign roles, set permissions, activate or deactivate accounts.
+
+---
+
+## 17. Roles (who can do what)
 
 | Capability | Administrator | Project Manager | Team member |
 |------------|---------------|-----------------|-------------|
 | View assigned projects | Yes | Yes | Yes |
-| Manage tasks | Yes | Yes | Yes (typical) |
+| Manage tasks | Yes | Yes | Usually yes |
 | Manage budget / expenses | Yes | Yes | Often limited |
 | Run AI analysis | Yes | Yes | No |
 | Settings / users | Yes | No | No |
 | All projects | Yes | Scoped | Assigned only |
 
-Exact permissions depend on your **Roles** configuration in Settings.
+Exact rights depend on **Roles** configuration in Settings.
 
 ---
 
-## 19. Tips for good results
+## 18. Tips for better results
 
-1. **Write real descriptions** on projects — AI intake quality depends on it.  
-2. **Keep risks current** — resolve or downgrade when mitigated.  
-3. **Use stages and blockers** — don’t leave Execution at 50% with empty blockers.  
-4. **Record expenses** so budget utilization and AI costing analysis are truthful.  
-5. **Run AI after big changes**, not after every tiny edit (unless auto-analysis is on).  
-6. **Use priority #1** as your daily starting point, not the only source of truth.  
-7. **Review AI-suggested risks** before sharing externally.  
+1. Write real project descriptions — AI quality depends on them.  
+2. Keep risks current; resolve or downgrade when mitigated.  
+3. Use stages and blocker notes honestly.  
+4. Record expenses so budget and AI cost views stay truthful.  
+5. Run AI after big changes (or rely on auto-analysis if enabled).  
+6. Treat priority **#1** as your daily starting point, not the only truth.  
+7. Review AI-suggested risks before sharing outside the team.
 
 ---
 
-## 20. Glossary
+## 19. Simple glossary
 
 | Term | Meaning |
 |------|---------|
-| **Portfolio** | Group of related projects |
-| **Priority rank** | Order from latest AI run (#1 = highest urgency) |
-| **Stage / phase** | Step in the delivery lifecycle |
-| **AI check** | Run analysis focused on one project |
-| **Live snapshot** | Project report while status is not Completed |
-| **Groq** | External AI API provider used for analysis and chat |
+| Portfolio | Group of related projects |
+| Priority rank | Order from the latest AI run (#1 = highest urgency) |
+| Stage / phase | Step in the delivery lifecycle |
+| AI check | Analysis focused on one project |
+| Live snapshot | Project report while work is still in progress |
+| Groq / OpenAI | External AI providers used for analysis and chat |
 
 ---
 
-## Need help in the app?
+## Need help?
 
-Open **Help** in the sidebar or ask the **chat assistant**.
+Open **Help** in the sidebar, or ask the **chat assistant**.
 
-For installation, deployment (e.g. InfinityFree), and developer topics, see [README.md](../README.md) and [deploy/infinityfree.md](../deploy/infinityfree.md).
-
-*Last updated for PMO AI — tab persistence, project report, portfolio priority dropdowns, and bundled chat script.*
+For architecture, AI provider notes, modules, and presentation questions, see [README.md](../README.md).

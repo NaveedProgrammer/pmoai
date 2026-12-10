@@ -72,13 +72,13 @@ class ProjectPhaseService
         $this->notifications->acknowledgeAlertsForCompletedProject($project->fresh());
 
         $lastStage = $project->stages->sortByDesc('sort_order')->first();
-        if ($wasActive && $lastStage && in_array($lastStage->name, ['Closure', 'Closing', 'Close'], true)) {
+        if ($wasActive && $lastStage && $lastStage->resolvesAsTerminal()) {
             $this->notifications->notifyProjectStakeholders($project, [
                 'project_id' => $project->id,
                 'type' => 'Project Closed',
                 'severity' => 'Low',
                 'title' => $project->name.' — delivery complete',
-                'message' => 'All stages are completed. Project is marked Completed at 100% progress.',
+                'message' => 'Your project has been successfully completed.',
                 'current_stage' => $lastStage->name,
                 'recommended_action' => 'Download the completion report and archive lessons learned.',
                 'dedupe_key' => 'project_closed_'.$project->id,
@@ -176,8 +176,12 @@ class ProjectPhaseService
             }
             $project->update([
                 'current_stage' => $next->name,
+                'current_project_stage_id' => $next->id,
                 'last_project_update' => now(),
             ]);
+            $project->refresh();
+            $this->syncProjectProgressFromCurrentStage($project);
+            $this->syncProjectStatusFromCurrentStage($project);
 
             $this->notifications->notifyProjectStakeholders($project, [
                 'project_id' => $project->id,
@@ -189,7 +193,7 @@ class ProjectPhaseService
                 'recommended_action' => 'Review phase checklist and begin '.$next->name.' activities.',
                 'dedupe_key' => 'phase_advance_'.$project->id.'_'.$next->id,
             ]);
-        } elseif (in_array($stage->name, ['Closure', 'Closing', 'Close'], true) || $stage->sort_order === $project->stages->max('sort_order')) {
+        } elseif ($stage->resolvesAsTerminal() || $stage->sort_order === $project->stages->max('sort_order')) {
             if ($project->status !== 'Completed') {
                 $project->update([
                     'status' => 'Completed',
@@ -197,12 +201,94 @@ class ProjectPhaseService
                     'actual_completion_date' => $project->actual_completion_date ?? now()->toDateString(),
                     'last_project_update' => now(),
                 ]);
+                $this->notifications->notifyProjectStakeholders($project->fresh(), [
+                    'project_id' => $project->id,
+                    'type' => 'Project Closed',
+                    'severity' => 'Low',
+                    'title' => $project->name.' — delivery complete',
+                    'message' => 'Your project has been successfully completed.',
+                    'current_stage' => $stage->name,
+                    'recommended_action' => 'Download the completion report and archive lessons learned.',
+                    'dedupe_key' => 'project_closed_'.$project->id,
+                ]);
             }
         }
     }
 
+    public function syncProjectProgressFromCurrentStage(Project $project): void
+    {
+        if ($project->manual_progress) {
+            return;
+        }
+
+        $current = $this->currentStage($project);
+        if (! $current) {
+            return;
+        }
+
+        $pct = (float) ($current->milestone_progress ?? 0);
+        if ($project->status === 'Completed' || $current->resolvesAsTerminal() && $current->status === 'Completed') {
+            $pct = 100;
+        }
+
+        $project->update([
+            'progress' => round(min(100, max(0, $pct)), 2),
+            'last_project_update' => now(),
+        ]);
+    }
+
+    public function syncProjectStatusFromCurrentStage(Project $project): void
+    {
+        if (in_array($project->status, ['Cancelled'], true)) {
+            return;
+        }
+
+        $current = $this->currentStage($project);
+        if (! $current) {
+            return;
+        }
+
+        $mapped = (string) ($current->mapped_project_status ?? 'In Progress');
+        if ($mapped === 'Complete') {
+            $mapped = 'Completed';
+        }
+
+        if ($current->resolvesAsTerminal() && $current->status === 'Completed') {
+            $mapped = 'Completed';
+        }
+
+        if (! in_array($mapped, \App\Support\PmoConstants::PROJECT_STATUSES, true)) {
+            return;
+        }
+
+        if ($project->status !== $mapped) {
+            $project->update([
+                'status' => $mapped,
+                'last_project_update' => now(),
+            ]);
+        }
+    }
+
+    public function setCurrentStage(Project $project, ProjectStage $stage): void
+    {
+        $project->update([
+            'current_stage' => $stage->name,
+            'current_project_stage_id' => $stage->id,
+            'last_project_update' => now(),
+        ]);
+        $this->syncProjectProgressFromCurrentStage($project->fresh(['stages', 'tasks']));
+        $this->syncProjectStatusFromCurrentStage($project->fresh(['stages', 'tasks']));
+    }
+
     public function currentStage(Project $project): ?ProjectStage
     {
+        if ($project->current_project_stage_id) {
+            $byId = $project->stages->firstWhere('id', $project->current_project_stage_id);
+            if ($byId) {
+                return $byId;
+            }
+        }
+
         $byName = $project->stages->firstWhere('name', $project->current_stage);
         if ($byName) {
             return $byName;
@@ -292,7 +378,7 @@ class ProjectPhaseService
             ])->values()->all(),
             'completed_activities' => $completedActivities,
             'pending_activities' => $pendingActivities,
-            'completion_criteria' => $this->completionCriteriaForStage($current?->name),
+            'completion_criteria' => $this->completionCriteriaForStage($current),
             'playbook_steps' => $playbookSteps,
             'recommended_next_steps' => collect($playbookSteps)->pluck('text')->take(8)->all(),
             'priority_worklist' => $this->buildPriorityWorklist(
@@ -300,7 +386,7 @@ class ProjectPhaseService
                 $openRisks,
                 $stageTasks->isEmpty(),
             ),
-            'potential_next_phase_risks' => $next ? $this->potentialRisksForPhase($next->name) : [],
+            'potential_next_phase_risks' => $next ? $this->potentialRisksForPhase($next) : [],
             'how_to_move_forward' => $this->howToMoveForward($project, $current, $next, $readyForNext, $stageTasks),
         ];
     }
@@ -571,7 +657,7 @@ class ProjectPhaseService
             }
         }
 
-        foreach ($this->completionCriteriaForStage($current->name) as $criterion) {
+        foreach ($this->completionCriteriaForStage($current) as $criterion) {
             $steps[] = ['step' => $n++, 'kind' => 'criterion', 'text' => 'Verify: '.$criterion];
         }
 
@@ -598,16 +684,21 @@ class ProjectPhaseService
   /**
    * @return list<string>
    */
-    protected function completionCriteriaForStage(?string $name): array
+    protected function completionCriteriaForStage(?ProjectStage $stage): array
     {
-        return match ($name) {
-            'Initiation' => ['Charter or scope summary documented', 'Sponsor and PM assigned', 'Initial budget and timeline set'],
-            'Planning' => ['Requirements and scope finalized', 'Budget approved', 'Resources assigned', 'Planning tasks completed'],
-            'Execution' => ['Delivery tasks completed', 'No open blockers on phase', 'Deliverables verified'],
-            'Testing & Review', 'Monitoring' => ['UAT or monitoring checks passed', 'Quality criteria met', 'Stakeholder sign-off recorded'],
-            'Closure', 'Closing', 'Close' => ['Final deliverables accepted', 'Lessons learned captured', 'Financials reconciled'],
-            default => ['All phase tasks marked completed', 'Stage progress at 100%', 'No documented blockers'],
-        };
+        if ($stage) {
+            $criteria = $stage->completion_criteria;
+            if (is_array($criteria) && $criteria !== []) {
+                return array_values(array_filter(array_map('strval', $criteria)));
+            }
+            $stage->loadMissing('stageTemplate');
+            $fromTemplate = $stage->stageTemplate?->completion_criteria;
+            if (is_array($fromTemplate) && $fromTemplate !== []) {
+                return array_values(array_filter(array_map('strval', $fromTemplate)));
+            }
+        }
+
+        return ['All phase tasks marked completed', 'Stage progress at 100%', 'No documented blockers'];
     }
 
   /**
@@ -646,14 +737,16 @@ class ProjectPhaseService
   /**
    * @return list<string>
    */
-    protected function potentialRisksForPhase(string $phaseName): array
+    protected function potentialRisksForPhase(?ProjectStage $stage): array
     {
-        return match ($phaseName) {
-            'Planning' => ['Scope creep', 'Incomplete requirements', 'Budget approval delays'],
-            'Execution' => ['Resource constraints', 'Schedule slip', 'Integration issues'],
-            'Testing & Review', 'Monitoring' => ['Defect leakage', 'Stakeholder availability for sign-off'],
-            'Closure', 'Closing' => ['Contract close-out delays', 'Unresolved warranty issues'],
-            default => ['Unknown dependencies', 'Resource availability'],
-        };
+        if ($stage) {
+            $stage->loadMissing('stageTemplate');
+            $watch = $stage->stageTemplate?->watch_risks;
+            if (is_array($watch) && $watch !== []) {
+                return array_values(array_filter(array_map('strval', $watch)));
+            }
+        }
+
+        return ['Unknown dependencies', 'Resource availability'];
     }
 }

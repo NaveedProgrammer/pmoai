@@ -90,8 +90,8 @@
                 @endforeach
             </ul>
             <div class="pmo-ai-brief__actions mt-2 d-flex flex-wrap gap-2">
-                <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="tab" data-bs-target="#tab-work">Open tasks</button>
-                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="tab" data-bs-target="#tab-money">Open risks</button>
+                <button type="button" class="btn btn-sm btn-outline-primary" data-open-tab="tasks">Open tasks</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-open-tab="money">Open risks</button>
             </div>
         </section>
     @elseif(!empty($phaseGuidance['recommended_next_steps']))
@@ -238,7 +238,7 @@
             @foreach($project->stages as $stage)
                 <section class="stage-step @if($stage->name===$project->current_stage) active @endif @if($stage->status==='Blocked') blocked @endif">
                     <span class="fw-semibold small d-block">{{ $stage->name }}</span>
-                    <span class="text-muted small">{{ $stage->progress }}% · {{ $stage->status }}</span>
+                    <span class="text-muted small">Milestone {{ (int) ($stage->milestone_progress ?? 0) }}% · Work {{ $stage->progress }}% · {{ $stage->status }}</span>
                 </section>
             @endforeach
         </section>
@@ -272,6 +272,9 @@
             </div>
             <form method="post" action="{{ route('projects.update',$project) }}">@csrf @method('PUT') @include('partials.project-return-tab')
                 <label class="form-label small fw-semibold">Description</label>
+                <label class="form-label small">Project features</label>
+                <textarea class="form-control form-control-sm mb-2" name="features" rows="2" placeholder="Key features / deliverables">{{ old('features', $project->features) }}</textarea>
+                <label class="form-label small">Description</label>
                 <textarea class="form-control form-control-sm mb-3" name="description" rows="4" placeholder="Scope, goals, constraints…">{{ old('description', $project->description) }}</textarea>
                 <input type="hidden" name="name" value="{{ $project->name }}">
                 <section class="row g-2 align-items-end">
@@ -279,7 +282,7 @@
                 <section class="col-md-3"><label class="form-label small">Actual spend</label><input type="number" class="form-control form-control-sm" name="actual_cost" value="{{ $project->actual_cost }}" min="0" step="1"></section>
                 <section class="col-md-2"><label class="form-label small">Status</label><select class="form-select form-select-sm" name="status">@foreach(\App\Support\PmoConstants::PROJECT_STATUSES as $s)<option @selected($project->status==$s)>{{ $s }}</option>@endforeach</select></section>
                 <section class="col-md-2"><label class="form-label small">Importance</label><select class="form-select form-select-sm" name="business_importance">@foreach(\App\Support\PmoConstants::BUSINESS_IMPORTANCE as $imp)<option @selected($project->business_importance===$imp)>{{ $imp }}</option>@endforeach</select></section>
-                <section class="col-md-2"><label class="form-label small">Progress %</label><input type="number" class="form-control form-control-sm" name="progress" value="{{ $project->progress }}" step="0.01"></section>
+                <section class="col-md-2"><label class="form-label small">Progress %</label><input type="number" class="form-control form-control-sm" name="progress" value="{{ $project->progress }}" step="0.01" min="0" max="100" data-pmo-percent></section>
                 </section>
                 <section class="row g-2 align-items-end mt-2">
                 <section class="col-md-3"><label class="form-label small">Start date</label><input type="date" class="form-control form-control-sm" name="start_date" value="{{ $project->start_date?->format('Y-m-d') }}"></section>
@@ -395,6 +398,24 @@
     </section>
 
     <section class="tab-pane fade @if($activeProjectTab === 'money') show active @endif" id="tab-money" role="tabpanel">
+        @php $budgetAi = $project->latestAiAnalysis; @endphp
+        @if($budgetAi && ($budgetAi->budget_recommendation || (float) $budgetAi->budget_overrun > 0))
+        <section class="alert @if(in_array($budgetAi->budget_recommendation, ['On Hold','Cancelled'], true)) alert-warning @else alert-info @endif small mb-3">
+            <strong>AI budget monitoring</strong>
+            @if((float) $budgetAi->budget_overrun > 0)
+                — Your project has exceeded the approved budget. Therefore, the project is recommended to be placed on hold due to budget constraints.
+            @endif
+            <ul class="mb-0 mt-2">
+                <li>Approved budget: <strong>{{ number_format((float) $budgetAi->budget_approved, 0) }} {{ $pmoCurrency }}</strong></li>
+                <li>Actual expenses: <strong>{{ number_format((float) $budgetAi->budget_actual, 0) }} {{ $pmoCurrency }}</strong></li>
+                <li>Remaining: <strong>{{ number_format((float) $budgetAi->budget_remaining, 0) }} {{ $pmoCurrency }}</strong></li>
+                <li>Overrun: <strong>{{ number_format((float) $budgetAi->budget_overrun, 0) }} {{ $pmoCurrency }}</strong></li>
+                @if($budgetAi->budget_recommendation)<li>AI recommendation: <strong>{{ $budgetAi->budget_recommendation }}</strong></li>@endif
+                @if($budgetAi->budget_recommendation_reason)<li>Reason: {{ $budgetAi->budget_recommendation_reason }}</li>@endif
+            </ul>
+            <p class="mb-0 mt-2 text-muted">Status changes require your authorization — this is guidance only.</p>
+        </section>
+        @endif
         <section class="row g-3">
             <section class="col-lg-6">
                 <h6 class="fw-semibold">Expenses</h6>
@@ -655,7 +676,8 @@
                     @endforeach
                 </select>
                 <label class="form-label small">Progress %</label>
-                <input class="form-control mb-2" type="number" name="progress" value="{{ $stage->progress }}" step="0.01" min="0" max="100">
+                <label class="form-label small">Progress % <span class="text-muted">(0–100)</span></label>
+                <input class="form-control mb-2" type="number" name="progress" value="{{ $stage->progress }}" step="0.01" min="0" max="100" required data-pmo-percent>
                 <input type="hidden" name="name" value="{{ $stage->name }}">
                 <label class="form-label small">Blockers (clear to unblock)</label>
                 <textarea class="form-control" name="blockers" rows="3" placeholder="What is stopping this stage?">{{ $stage->blockers }}</textarea>
@@ -696,15 +718,36 @@
             syncProjectReturnTab(slug);
         }
 
-        document.querySelectorAll('[data-open-tab]').forEach(function (chip) {
-            chip.addEventListener('click', function () {
-                const target = tabNav.querySelector('[data-project-tab="' + chip.dataset.openTab + '"]');
-                if (target) {
-                    bootstrap.Tab.getOrCreateInstance(target).show();
-                    tabRoot.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        function openProjectTab(slug) {
+            const navBtn = tabNav.querySelector('[data-project-tab="' + slug + '"]');
+            if (!navBtn || typeof bootstrap === 'undefined') {
+                return;
+            }
+            bootstrap.Tab.getOrCreateInstance(navBtn).show();
+            setTabQuery(slug);
+            tabRoot.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            const paneId = navBtn.getAttribute('data-bs-target');
+            if (paneId) {
+                const pane = document.querySelector(paneId);
+                if (pane) {
+                    window.setTimeout(function () {
+                        pane.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    }, 150);
                 }
+            }
+        }
+
+        const projectPage = document.querySelector('.pmo-project-page');
+        if (projectPage) {
+            projectPage.addEventListener('click', function (event) {
+                const chip = event.target.closest('[data-open-tab]');
+                if (!chip || !projectPage.contains(chip)) {
+                    return;
+                }
+                event.preventDefault();
+                openProjectTab(chip.dataset.openTab);
             });
-        });
+        }
 
         tabNav.addEventListener('shown.bs.tab', function (event) {
             const btn = event.target;

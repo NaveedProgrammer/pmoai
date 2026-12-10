@@ -7,6 +7,7 @@ use App\Models\ProjectStage;
 use App\Services\ActivityLogService;
 use App\Services\NotificationService;
 use App\Services\ProjectPhaseService;
+use App\Support\Percent;
 use App\Support\ProjectTabRedirect;
 use App\Services\ProjectProgressService;
 use Illuminate\Http\Request;
@@ -42,11 +43,15 @@ class ProjectStageController extends Controller
             'planned_completion_date' => 'nullable|date',
             'actual_start_date' => 'nullable|date',
             'actual_completion_date' => 'nullable|date',
-            'progress' => 'nullable|numeric|min:0|max:100',
+            'progress' => 'required|numeric|min:0|max:100',
             'status' => 'required|string|max:32',
             'blockers' => 'nullable|string',
             'required_resources' => 'nullable|string',
         ]);
+
+        if (array_key_exists('progress', $data)) {
+            $data['progress'] = Percent::clamp($data['progress']);
+        }
 
         $wasCompleted = $stage->status === 'Completed';
         $previousStatus = $stage->status;
@@ -67,17 +72,12 @@ class ProjectStageController extends Controller
                     'actual_start_date' => $next->actual_start_date ?? now()->toDateString(),
                 ]);
             }
-            $project->update([
-                'current_stage' => $next?->name ?? $stage->name,
-                'last_project_update' => now(),
-            ]);
+            $this->phases->setCurrentStage($project, $next ?? $stage);
         } else {
-            $project->update([
-                'current_stage' => $stage->name,
-                'last_project_update' => now(),
-            ]);
+            $this->phases->setCurrentStage($project, $stage);
         }
 
+        $project->refresh();
         $this->progress->recalculate($project->fresh(['stages', 'tasks']));
         $this->phases->finalizeProjectIfDeliveryComplete($project->fresh(['stages', 'tasks']));
         $project->refresh();

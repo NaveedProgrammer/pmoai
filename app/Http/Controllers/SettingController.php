@@ -10,6 +10,8 @@ use App\Models\User;
 use App\Services\AiProviderService;
 use App\Services\GroqRateLimitService;
 use App\Services\SettingsService;
+use App\Services\StageTemplateService;
+use App\Support\PmoConstants;
 use App\Support\PmoPermissions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
@@ -139,15 +141,62 @@ class SettingController extends Controller
         return back()->with('success', 'AI settings saved. The project uses Groq.');
     }
 
-    public function storeStage(Request $request)
+    public function storeStage(Request $request, StageTemplateService $stages)
     {
         $data = $request->validate([
             'name' => 'required|string|max:255',
-            'description' => 'nullable|string',
-            'sort_order' => 'nullable|integer|min:0',
+            'description' => 'nullable|string|max:2000',
+            'sort_order' => 'nullable|integer|min:0|max:999',
+            'progress_percent' => 'required|integer|min:0|max:100',
+            'mapped_project_status' => 'required|in:'.implode(',', PmoConstants::PROJECT_STATUSES),
+            'completion_criteria' => 'nullable|string|max:5000',
+            'watch_risks' => 'nullable|string|max:5000',
+            'is_terminal' => 'nullable|boolean',
         ]);
-        StageTemplate::create($data + ['is_active' => true]);
+
+        if (! isset($data['sort_order'])) {
+            $data['sort_order'] = (int) StageTemplate::max('sort_order') + 1;
+        }
+        $data['is_active'] = true;
+        $data['is_default'] = true;
+        $stages->create($data);
 
         return back()->with('success', 'Stage template added.');
+    }
+
+    public function updateStage(Request $request, StageTemplate $stage, StageTemplateService $stages)
+    {
+        $data = $request->validate([
+            'name' => 'required|string|max:255',
+            'description' => 'nullable|string|max:2000',
+            'sort_order' => 'nullable|integer|min:0|max:999',
+            'progress_percent' => 'required|integer|min:0|max:100',
+            'mapped_project_status' => 'required|in:'.implode(',', PmoConstants::PROJECT_STATUSES),
+            'completion_criteria' => 'nullable|string|max:5000',
+            'watch_risks' => 'nullable|string|max:5000',
+            'is_terminal' => 'nullable|boolean',
+            'is_active' => 'nullable|boolean',
+        ]);
+        $stages->update($stage, $data);
+
+        return back()->with('success', 'Stage template updated.');
+    }
+
+    public function destroyStage(StageTemplate $stage, StageTemplateService $stages)
+    {
+        $stages->deactivate($stage);
+
+        return back()->with('success', 'Stage template removed or deactivated.');
+    }
+
+    public function reorderStages(Request $request, StageTemplateService $stages)
+    {
+        $data = $request->validate([
+            'order' => 'required|array|min:1',
+            'order.*' => 'integer|exists:stage_templates,id',
+        ]);
+        $stages->reorder($data['order']);
+
+        return back()->with('success', 'Stage order saved.');
     }
 }

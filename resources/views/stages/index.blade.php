@@ -15,7 +15,8 @@
 <section class="modal-body">
 <input class="form-control mb-2" name="name" value="{{ $stage->name }}" required>
 <select class="form-select mb-2" name="status"><option @selected($stage->status=='Not Started')>Not Started</option><option @selected($stage->status=='In Progress')>In Progress</option><option @selected($stage->status=='Blocked')>Blocked</option><option @selected($stage->status=='Completed')>Completed</option></select>
-<input class="form-control mb-2" type="number" name="progress" value="{{ $stage->progress }}" step="0.01">
+<label class="form-label small mb-1">Progress % <span class="text-muted">(0–100)</span></label>
+<input class="form-control mb-2" type="number" name="progress" value="{{ $stage->progress }}" step="0.01" min="0" max="100" required data-pmo-percent>
 <textarea class="form-control" name="blockers">{{ $stage->blockers }}</textarea>
 </section>
 <section class="modal-footer"><button class="btn btn-primary">Save</button></section>

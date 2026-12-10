@@ -31,7 +31,7 @@
                             <option @selected($task->status === $s)>{{ $s }}</option>
                         @endforeach
                     </select>
-                    <input class="form-control mb-2" type="number" name="progress" value="{{ $task->progress }}" step="0.01" min="0" max="100">
+                    <input class="form-control mb-2" type="number" name="progress" value="{{ $task->progress }}" step="0.01" min="0" max="100" data-pmo-percent>
                     <input class="form-control mb-2" type="date" name="due_date" value="{{ $task->due_date?->format('Y-m-d') }}">
                     <textarea class="form-control" name="blocker_reason" placeholder="Blocker reason (if blocked)">{{ $task->blocker_reason }}</textarea>
                 </section>

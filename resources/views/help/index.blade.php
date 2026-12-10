@@ -27,7 +27,7 @@
                             <li>Sign in with the email/password your admin gave you.</li>
                             <li>Open <strong>Home</strong> for KPIs and the <strong>priority ranking</strong> table.</li>
                             <li>Use the blue <i class="bi bi-chat-dots-fill"></i> chat (bottom-right) to ask what to focus on.</li>
-                            <li>Live AI uses <strong>{{ $pmoAiProviderLabel ?? 'Groq' }}</strong> (<code>{{ $pmoAiModel ?? 'allam-2-7b' }}</code>). The key is <code>{{ $pmoAiKeyName ?? 'GROQ_API_KEY' }}</code> in <code>.env</code>. Switch to OpenAI gpt-4o under Settings. Demo data works without a key.</li>
+                            <li>Live AI uses <strong>{{ $pmoAiProviderLabel ?? 'Groq' }}</strong> (model: {{ $pmoAiModel ?? 'allam-2-7b' }}). The API key is configured on the server only. Admins can switch to OpenAI (gpt-4o) under Settings. Demo data works without a key.</li>
                         </ul>
                     </section>
                 </section>
@@ -105,7 +105,7 @@
                 </h2>
                 <section id="helpF" class="accordion-collapse collapse" data-bs-parent="#pmoHelpAccordion">
                     <section class="accordion-body small text-muted">
-                        <p>Each tab has a URL slug so actions keep you on the same tab (e.g. mark alert read stays on Alerts).</p>
+                        <p>Actions keep you on the same tab when possible (for example, mark alert read stays on Alerts).</p>
                         <ul class="mb-0">
                             <li><strong>Overview</strong> — Edit description, budget, dates</li>
                             <li><strong>Stages</strong> — Phase playbook, blockers, progress</li>
@@ -169,7 +169,7 @@
                 <section id="helpJ" class="accordion-collapse collapse" data-bs-parent="#pmoHelpAccordion">
                     <section class="accordion-body small text-muted">
                         <p>Blue chat button: portfolio questions on any page; on a <strong>project page</strong>, answers are limited to that project only.</p>
-                        <p class="mb-0 font-monospace" style="font-size:.8rem">Try: “Which project is priority #1?” · “Open blockers?” · “Budget vs plan?”</p>
+                        <p class="mb-0">Try: “Which project is priority #1?” · “Open blockers?” · “Budget vs plan?”</p>
                     </section>
                 </section>
             </section>
@@ -197,7 +197,7 @@
                         <ul class="mb-0">
                             <li><strong>Test Connection</strong> — active provider (Groq, or OpenAI gpt-4o)</li>
                             <li><strong>Clear AI cooldown cache</strong> — If users see stale rate-limit toasts</li>
-                            <li>API key lives in server <code>.env</code> only</li>
+                            <li>API key lives on the server only (not in the browser)</li>
                         </ul>
                         @else
                         <p class="mb-0">Contact your administrator for Settings, users, and API configuration.</p>
@@ -233,8 +233,8 @@
 
         <section class="pmo-card p-4 mb-3 bg-light border-0">
             <h2 class="h6 fw-bold">Full written guide</h2>
-            <p class="small text-muted mb-2">Developers and trainers can share the complete A–Z document:</p>
-            <p class="small mb-3"><code>docs/USER-GUIDE.md</code> in the project folder (same content as this help, with more detail).</p>
+            <p class="small text-muted mb-2">Trainers can share the full written guide in the project docs folder (User Guide). It matches this Help content with a bit more detail.</p>
+            <p class="small mb-3">See also the project README for features, architecture, modules, and presentation questions.</p>
             <button type="button" class="btn btn-outline-primary btn-sm w-100" id="pmoResetQuickStart">Show quick start on Home again</button>
         </section>
 

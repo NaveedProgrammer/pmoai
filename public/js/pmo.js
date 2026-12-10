@@ -221,4 +221,79 @@
     if (document.getElementById('pmoAssistantChat')) {
         window.addEventListener('load', initPmoAssistantChat);
     }
+
+    function isPercentField(el) {
+        if (!el || el.type === 'hidden' || el.type !== 'number') {
+            return false;
+        }
+        if (el.hasAttribute('data-pmo-percent')) {
+            return true;
+        }
+        const name = el.getAttribute('name') || '';
+        return name === 'progress' || name === 'progress_percent';
+    }
+
+    /** Keep percentage fields within 0–100 */
+    function clampPercentInput(el) {
+        if (!el || el.value === '') {
+            return;
+        }
+        let v = parseFloat(el.value);
+        if (Number.isNaN(v)) {
+            el.value = 0;
+            return;
+        }
+        if (v > 100) {
+            el.value = 100;
+        } else if (v < 0) {
+            el.value = 0;
+        }
+    }
+
+    function preparePercentFields(root) {
+        (root || document).querySelectorAll('input[type="number"]').forEach(function (el) {
+            if (isPercentField(el)) {
+                el.setAttribute('min', '0');
+                el.setAttribute('max', '100');
+                if (!el.hasAttribute('data-pmo-percent')) {
+                    el.setAttribute('data-pmo-percent', '');
+                }
+                clampPercentInput(el);
+            }
+        });
+    }
+
+    document.addEventListener('input', function (e) {
+        if (isPercentField(e.target)) {
+            clampPercentInput(e.target);
+        }
+    });
+    document.addEventListener('change', function (e) {
+        if (isPercentField(e.target)) {
+            clampPercentInput(e.target);
+        }
+    });
+    document.addEventListener('submit', function (e) {
+        const form = e.target;
+        if (!form || !form.querySelectorAll) {
+            return;
+        }
+        form.querySelectorAll('input[type="number"]').forEach(function (el) {
+            if (isPercentField(el)) {
+                clampPercentInput(el);
+            }
+        });
+    }, true);
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', function () {
+            preparePercentFields(document);
+        });
+    } else {
+        preparePercentFields(document);
+    }
+
+    document.addEventListener('shown.bs.modal', function () {
+        preparePercentFields(document);
+    });
 })(jQuery);

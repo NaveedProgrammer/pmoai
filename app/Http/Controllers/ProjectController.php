@@ -18,6 +18,7 @@ use App\Services\ProjectHealthService;
 use App\Services\ProjectPhaseService;
 use App\Services\ProjectProgressService;
 use App\Services\SettingsService;
+use App\Support\Percent;
 use App\Support\PmoConstants;
 use App\Support\ProjectTabRedirect;
 use Illuminate\Http\Request;
@@ -60,14 +61,15 @@ class ProjectController extends Controller
     {
         $data = $request->validate([
             'name' => 'required|string|max:255',
+            'features' => 'nullable|string|max:10000',
             'description' => 'nullable|string|max:10000',
             'portfolio_id' => 'nullable|exists:portfolios,id',
             'project_manager_id' => 'nullable|exists:users,id',
             'client_name' => 'nullable|string|max:255',
             'start_date' => 'nullable|date|before_or_equal:planned_completion_date',
             'planned_completion_date' => 'nullable|date|after_or_equal:start_date',
-            'estimated_budget' => 'nullable|numeric|min:0',
-            'actual_cost' => 'nullable|numeric|min:0',
+            'estimated_budget' => 'nullable|numeric|min:0|max:999999999999.99',
+            'actual_cost' => 'nullable|numeric|min:0|max:999999999999.99',
             'business_importance' => 'required|in:'.implode(',', PmoConstants::BUSINESS_IMPORTANCE),
             'status' => 'nullable|in:'.implode(',', PmoConstants::PROJECT_STATUSES),
         ]);
@@ -82,17 +84,31 @@ class ProjectController extends Controller
             $project = Project::create($data);
 
             $templates = StageTemplate::where('is_active', true)->orderBy('sort_order')->get();
+            $firstStageId = null;
             foreach ($templates as $i => $tpl) {
-                ProjectStage::create([
+                $stage = ProjectStage::create([
                     'project_id' => $project->id,
                     'stage_template_id' => $tpl->id,
                     'name' => $tpl->name,
                     'description' => $tpl->description,
+                    'milestone_progress' => (int) $tpl->progress_percent,
+                    'mapped_project_status' => $tpl->mapped_project_status,
+                    'completion_criteria' => $tpl->completion_criteria,
+                    'is_terminal' => (bool) $tpl->is_terminal,
                     'sort_order' => $i + 1,
                     'status' => $i === 0 ? 'In Progress' : 'Not Started',
                 ]);
+                if ($i === 0) {
+                    $firstStageId = $stage->id;
+                }
             }
-            $project->update(['current_stage' => $templates->first()?->name ?? 'Initiation']);
+            $first = $templates->first();
+            $project->update([
+                'current_stage' => $first?->name ?? 'Initiation',
+                'current_project_stage_id' => $firstStageId,
+                'progress' => (float) ($first?->progress_percent ?? 0),
+                'status' => $first?->mapped_project_status ?? 'In Progress',
+            ]);
 
             if ($data['project_manager_id'] ?? null) {
                 ProjectMember::create([
@@ -166,6 +182,7 @@ class ProjectController extends Controller
     {
         $data = $request->validate([
             'name' => 'required|string|max:255',
+            'features' => 'nullable|string|max:10000',
             'description' => 'nullable|string|max:10000',
             'portfolio_id' => 'nullable|exists:portfolios,id',
             'project_manager_id' => 'nullable|exists:users,id',
@@ -173,8 +190,8 @@ class ProjectController extends Controller
             'start_date' => 'nullable|date',
             'planned_completion_date' => 'nullable|date',
             'actual_completion_date' => 'nullable|date',
-            'estimated_budget' => 'nullable|numeric|min:0',
-            'actual_cost' => 'nullable|numeric|min:0',
+            'estimated_budget' => 'nullable|numeric|min:0|max:999999999999.99',
+            'actual_cost' => 'nullable|numeric|min:0|max:999999999999.99',
             'progress' => 'nullable|numeric|min:0|max:100',
             'manual_progress' => 'nullable|boolean',
             'business_importance' => 'required|in:'.implode(',', PmoConstants::BUSINESS_IMPORTANCE),
@@ -190,6 +207,10 @@ class ProjectController extends Controller
                 'reason' => $request->input('budget_change_reason'),
                 'changed_by' => auth()->id(),
             ]);
+        }
+
+        if (array_key_exists('progress', $data)) {
+            $data['progress'] = Percent::clamp($data['progress']);
         }
 
         if ($request->boolean('manual_progress') && isset($data['progress'])) {

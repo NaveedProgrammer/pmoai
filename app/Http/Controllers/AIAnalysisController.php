@@ -16,6 +16,8 @@ use App\Services\GroqRateLimitService;
 use App\Services\ProjectHealthService;
 use App\Services\NotificationService;
 use App\Services\PriorityScoringService;
+use App\Services\AiTaskGenerationService;
+use App\Services\ProjectBudgetMonitoringService;
 use App\Services\ProjectMetricsService;
 use App\Services\SettingsService;
 use App\Support\PmoConstants;
@@ -38,6 +40,8 @@ class AIAnalysisController extends Controller
         private GroqRateLimitService $groqRateLimit,
         private ProjectHealthService $projectHealth,
         private AiProviderService $aiProvider,
+        private AiTaskGenerationService $aiTasks,
+        private ProjectBudgetMonitoringService $budgetMonitor,
     ) {}
 
     public function run(Request $request)
@@ -408,9 +412,12 @@ class AIAnalysisController extends Controller
             'risk_register' => $this->aiRisks->riskContextForProject($project),
             'phase_guidance' => $metrics['phase_guidance'] ?? null,
             'project_description' => (string) $project->description,
+            'project_features' => (string) ($project->features ?? ''),
             'planned_stages' => $project->stages->map(fn ($s) => [
                 'name' => $s->name,
                 'status' => $s->status,
+                'milestone_progress' => (int) ($s->milestone_progress ?? 0),
+                'mapped_project_status' => (string) ($s->mapped_project_status ?? 'In Progress'),
             ])->values(),
         ];
 
@@ -524,6 +531,8 @@ class AIAnalysisController extends Controller
         }
         $recommendedActions = array_values(array_unique(array_slice($recommendedActions, 0, 12)));
 
+        $budgetSnapshot = $this->budgetMonitor->buildBudgetSnapshot($project, $data);
+
         $analysis = AiProjectAnalysis::create([
             'ai_analysis_run_id' => $run->id,
             'project_id' => $project->id,
@@ -546,7 +555,19 @@ class AIAnalysisController extends Controller
             'recommended_actions' => $recommendedActions,
             'missing_information' => is_array($data['missing_information'] ?? null) ? $data['missing_information'] : [],
             'requires_attention' => (bool) ($data['requires_attention'] ?? false),
+            'budget_recommendation' => $budgetSnapshot['budget_recommendation'],
+            'budget_recommendation_reason' => $budgetSnapshot['budget_recommendation_reason'],
+            'budget_approved' => $budgetSnapshot['budget_approved'],
+            'budget_actual' => $budgetSnapshot['budget_actual'],
+            'budget_remaining' => $budgetSnapshot['budget_remaining'],
+            'budget_overrun' => $budgetSnapshot['budget_overrun'],
         ]);
+
+        $this->budgetMonitor->notifyIfNeeded($project, $budgetSnapshot);
+
+        if ($isIntake) {
+            $this->aiTasks->createTasksFromIntake($project->fresh(['stages', 'tasks']), $data);
+        }
 
         $project->update([
             'project_health' => $analysis->project_health,
@@ -688,7 +709,7 @@ PROMPT;
         return <<<'PROMPT'
 You are a PMO AI assistant reviewing a NEWLY CREATED project before delivery has started.
 
-PRIMARY SOURCE: project_description in the payload (user's short or long text). Use it to understand:
+PRIMARY SOURCES: project_features and project_description in the payload. Use them to understand:
 - business objective and scope
 - stakeholders and constraints
 - technical or operational context
@@ -713,11 +734,20 @@ Return JSON only with these keys:
 - changes_detected (array, e.g. "Project charter captured")
 - stage_analysis, costing_analysis, resource_analysis, dependency_analysis (brief)
 - recommended_actions (array)
+- suggested_tasks (array of 4 to 5 objects for kickoff work). Each object MUST include:
+  - title (string, specific to this project)
+  - description (short string)
+  - priority (Low|Medium|High|Critical)
+  - stage_name (optional — match a name from planned_stages when possible)
+  - weight (optional integer 1-20)
+  Do not duplicate titles. Tasks must be actionable and tied to features/description.
+- budget_monitoring (object): approved_budget, actual_expenses, remaining_budget, budget_overrun,
+  recommendation (On Hold|Cancelled|Continue Monitoring), reason (plain English)
 - missing_information (gaps in the description)
 - requires_attention (boolean)
 
-If description is empty, say so in missing_information and set risk_level at least Medium.
-Do not invent facts not implied by the description or other fields.
+If description and features are empty, say so in missing_information and set risk_level at least Medium.
+Do not invent facts not implied by the description, features, or other fields.
 PROMPT;
     }
 

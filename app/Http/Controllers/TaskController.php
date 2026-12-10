@@ -10,6 +10,7 @@ use App\Models\Task;
 use App\Models\User;
 use App\Services\ActivityLogService;
 use App\Services\ProjectProgressService;
+use App\Support\Percent;
 use App\Support\PmoConstants;
 use App\Support\ProjectTabRedirect;
 use Illuminate\Http\Request;
@@ -61,7 +62,7 @@ class TaskController extends Controller
             'start_date' => 'nullable|date',
             'due_date' => 'nullable|date',
             'estimated_hours' => 'nullable|numeric|min:0',
-            'weight' => 'nullable|numeric|min:0',
+            'weight' => 'nullable|numeric|min:0|max:100',
             'status' => 'nullable|in:'.implode(',', PmoConstants::TASK_STATUSES),
         ]);
 
@@ -92,12 +93,16 @@ class TaskController extends Controller
             'due_date' => 'nullable|date',
             'estimated_hours' => 'nullable|numeric|min:0',
             'actual_hours' => 'nullable|numeric|min:0',
-            'weight' => 'nullable|numeric|min:0',
+            'weight' => 'nullable|numeric|min:0|max:100',
             'progress' => 'nullable|numeric|min:0|max:100',
             'status' => 'required|in:'.implode(',', PmoConstants::TASK_STATUSES),
             'blocker_reason' => 'nullable|string',
             'project_stage_id' => 'nullable|exists:project_stages,id',
         ]);
+
+        if (array_key_exists('progress', $data)) {
+            $data['progress'] = Percent::clamp($data['progress']);
+        }
 
         $completedNow = $data['status'] === 'Completed' && $task->status !== 'Completed';
         $task->update($data);
@@ -125,6 +130,9 @@ class TaskController extends Controller
         ]);
         if ($data['status'] === 'Completed' && ! isset($data['progress'])) {
             $data['progress'] = 100;
+        }
+        if (array_key_exists('progress', $data)) {
+            $data['progress'] = Percent::clamp($data['progress']);
         }
         $completedNow = $data['status'] === 'Completed' && $task->status !== 'Completed';
         $task->update(array_filter($data, fn ($v) => $v !== null));

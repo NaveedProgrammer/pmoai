@@ -108,9 +108,9 @@
     @endif
 
     <footer class="pmo-stage-playbook__foot">
-        <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="tab" data-bs-target="#tab-work">Tasks</button>
-        <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="tab" data-bs-target="#tab-money">Risks</button>
-        <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="tab" data-bs-target="#tab-stages">Stages</button>
+        <button type="button" class="btn btn-sm btn-primary" data-open-tab="tasks">Tasks</button>
+        <button type="button" class="btn btn-sm btn-outline-primary" data-open-tab="money">Risks</button>
+        <button type="button" class="btn btn-sm btn-outline-primary" data-open-tab="stages">Stages</button>
         <a href="{{ route('stages.index', ['project_id' => $project->id]) }}" class="btn btn-sm btn-light border">All stages</a>
     </footer>
 </section>

@@ -38,6 +38,8 @@
 <section class="modal-body">
 <label class="form-label small fw-semibold">Name</label>
 <input class="form-control mb-3" name="name" placeholder="e.g. CRM Implementation" required>
+<label class="form-label small fw-semibold">Project features <span class="text-muted fw-normal">(AI generates starter tasks from this)</span></label>
+<textarea class="form-control mb-3" name="features" rows="3" placeholder="Key features or deliverables, e.g. user login, reporting dashboard, API integration…"></textarea>
 <label class="form-label small fw-semibold">Description <span class="text-muted fw-normal">(AI uses this to understand scope &amp; future risks)</span></label>
 <textarea class="form-control mb-3" name="description" rows="5" placeholder="What is this project about? Goals, scope, users, systems, constraints, success criteria…"></textarea>
 <label class="form-label small fw-semibold">Portfolio</label>
@@ -54,7 +56,7 @@
 <section class="col-md-6"><label class="form-label small fw-semibold">Start date</label><input class="form-control" type="date" name="start_date"></section>
 <section class="col-md-6"><label class="form-label small fw-semibold">Planned deadline</label><input class="form-control" type="date" name="planned_completion_date"></section>
 </section>
-<p class="small text-muted mt-3 mb-0">After you create the project, AI reads your description automatically and adds insights, future outlook, and suggested risks on the project page.</p>
+<p class="small text-muted mt-3 mb-0">After you create the project, AI analyzes features and description, generates 4–5 starter tasks, insights, and budget guidance on the project page. You can edit tasks anytime.</p>
 </section>
 <section class="modal-footer border-0 pt-0"><button class="btn btn-primary w-100">Create project</button></section>
 </form>

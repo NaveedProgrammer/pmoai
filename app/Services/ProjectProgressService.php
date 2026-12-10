@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Models\Project;
-use App\Models\Task;
 
 class ProjectProgressService
 {
@@ -18,31 +17,8 @@ class ProjectProgressService
             return;
         }
 
-        $allTasks = $project->tasks;
-        if ($allTasks->isEmpty()) {
-            return;
-        }
-
-        $totalWeight = (float) $allTasks->sum('weight');
-        if ($totalWeight <= 0) {
-            $progress = (float) $allTasks->avg('progress');
-        } else {
-            $weighted = 0;
-            foreach ($allTasks as $task) {
-                $weighted += ((float) $task->progress / 100) * (float) $task->weight;
-            }
-            $progress = ($weighted / $totalWeight) * 100;
-        }
-
-        $allTasksDone = $allTasks->every(fn (Task $t) => $t->status === 'Completed');
-        if ($allTasksDone) {
-            $progress = 100;
-        }
-
-        $project->update([
-            'progress' => round(min(100, max(0, $progress)), 2),
-            'last_project_update' => now(),
-        ]);
+        $this->phases->syncProjectProgressFromCurrentStage($project->fresh(['stages', 'tasks']));
+        $this->phases->syncProjectStatusFromCurrentStage($project->fresh(['stages', 'tasks']));
 
         $this->phases->finalizeProjectIfDeliveryComplete($project->fresh(['stages', 'tasks']));
     }

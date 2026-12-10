@@ -115,6 +115,9 @@ Route::middleware('auth')->group(function () {
         Route::put('settings/ai', [SettingController::class, 'updateAi'])->name('settings.ai');
         Route::post('settings/groq-clear-rate-limit', [SettingController::class, 'clearGroqRateLimit'])->name('settings.groq-clear-rate-limit');
         Route::post('settings/stages', [SettingController::class, 'storeStage'])->name('settings.stages.store');
+        Route::put('settings/stages/{stage}', [SettingController::class, 'updateStage'])->name('settings.stages.update');
+        Route::delete('settings/stages/{stage}', [SettingController::class, 'destroyStage'])->name('settings.stages.destroy');
+        Route::post('settings/stages/reorder', [SettingController::class, 'reorderStages'])->name('settings.stages.reorder');
     });
 
     Route::middleware('permission:'.PmoPermissions::MANAGE_ROLES)->group(function () {

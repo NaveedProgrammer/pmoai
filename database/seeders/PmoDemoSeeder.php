@@ -50,13 +50,18 @@ class PmoDemoSeeder extends Seeder
     protected function seedReferenceData(): void
     {
         foreach ([
-            ['name' => 'Initiation', 'sort_order' => 1],
-            ['name' => 'Planning', 'sort_order' => 2],
-            ['name' => 'Execution', 'sort_order' => 3],
-            ['name' => 'Testing & Review', 'sort_order' => 4],
-            ['name' => 'Closure', 'sort_order' => 5],
+            ['name' => 'Initiation', 'sort_order' => 1, 'progress_percent' => 0, 'mapped_project_status' => 'In Progress', 'is_terminal' => false],
+            ['name' => 'Planning', 'sort_order' => 2, 'progress_percent' => 20, 'mapped_project_status' => 'In Progress', 'is_terminal' => false],
+            ['name' => 'Execution', 'sort_order' => 3, 'progress_percent' => 65, 'mapped_project_status' => 'In Progress', 'is_terminal' => false],
+            ['name' => 'Testing & Review', 'sort_order' => 4, 'progress_percent' => 85, 'mapped_project_status' => 'In Progress', 'is_terminal' => false],
+            ['name' => 'Closure', 'sort_order' => 5, 'progress_percent' => 100, 'mapped_project_status' => 'Completed', 'is_terminal' => true],
         ] as $stage) {
-            StageTemplate::firstOrCreate(['name' => $stage['name']], $stage + ['is_default' => true, 'is_active' => true]);
+            StageTemplate::updateOrCreate(['name' => $stage['name']], $stage + [
+                'is_default' => true,
+                'is_active' => true,
+                'completion_criteria' => ['All phase tasks completed', 'No open blockers'],
+                'watch_risks' => ['Schedule slip', 'Resource constraints'],
+            ]);
         }
 
         $settings = [
