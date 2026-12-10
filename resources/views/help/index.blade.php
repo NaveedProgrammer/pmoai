@@ -4,13 +4,13 @@
 @section('content')
 @include('partials.page-header', [
     'title' => 'PMO AI user guide',
-    'subtitle' => 'A–Z reference — read top to bottom or open any section below',
+    'subtitle' => 'Simple guide — read from the top, or open any section below',
     'actions' => '<a href="'.route('dashboard').'" class="btn btn-light border btn-sm">Home</a>',
 ])
 
 <section class="pmo-card p-3 mb-4 border-primary border-opacity-25">
-    <p class="small mb-2"><strong>PMO AI</strong> helps you run portfolios and projects: tasks, budget, risks, and reports — with AI that <strong>ranks priorities</strong> and suggests <strong>what to do next</strong>.</p>
-    <p class="small text-muted mb-0">Tip: Start every day on <a href="{{ route('dashboard') }}">Home</a> → open priority <strong>#1</strong> → clear blockers in <a href="{{ route('tasks.index') }}">Tasks</a> and <a href="{{ route('risks.index') }}">Risks</a>.</p>
+    <p class="small mb-2"><strong>PMO AI</strong> keeps your projects in one place — work, money, and risks — and uses AI to suggest <strong>which project needs attention first</strong>.</p>
+    <p class="small text-muted mb-0">Tip: Start each day on <a href="{{ route('dashboard') }}">Home</a> → open priority <strong>#1</strong> → clear blockers in <a href="{{ route('tasks.index') }}">Tasks</a> and <a href="{{ route('risks.index') }}">Risks</a>.</p>
 </section>
 
 <section class="row g-4">
@@ -27,7 +27,7 @@
                             <li>Sign in with the email/password your admin gave you.</li>
                             <li>Open <strong>Home</strong> for KPIs and the <strong>priority ranking</strong> table.</li>
                             <li>Use the blue <i class="bi bi-chat-dots-fill"></i> chat (bottom-right) to ask what to focus on.</li>
-                            <li>Live AI uses <strong>{{ $pmoAiProviderLabel ?? 'Groq' }}</strong> (model: {{ $pmoAiModel ?? 'allam-2-7b' }}). The API key is configured on the server only. Admins can switch to OpenAI (gpt-4o) under Settings. Demo data works without a key.</li>
+                            <li>Live AI usually uses <strong>{{ $pmoAiProviderLabel ?? 'Groq' }}</strong>. An admin connects it on the server and can switch to OpenAI in Settings. Training / demo advice can still appear before AI is connected.</li>
                         </ul>
                     </section>
                 </section>
@@ -40,15 +40,15 @@
                 <section id="helpB" class="accordion-collapse collapse" data-bs-parent="#pmoHelpAccordion">
                     <section class="accordion-body small">
                         <dl class="pmo-help-dl mb-0">
-                            <dt>Home</dt><dd>Dashboard, AI brief, priority list</dd>
+                            <dt>Home</dt><dd>Daily overview, AI summary, “what first?” list</dd>
                             <dt>Projects</dt><dd>Create and open projects</dd>
-                            <dt>Tasks</dt><dd>All tasks; use filters or <em>My tasks</em></dd>
-                            <dt>Budget</dt><dd>Record expenses (PM/Admin)</dd>
-                            <dt>Risks</dt><dd>Risk & issue register</dd>
-                            <dt>AI Insights</dt><dd>Full portfolio AI report</dd>
-                            <dt>Portfolios</dt><dd>Program groups + analyze portfolio</dd>
-                            <dt>Reports</dt><dd>Hub reports and exports</dd>
-                            <dt>Settings</dt><dd>Admin: company, AI, users, roles</dd>
+                            <dt>Tasks</dt><dd>All to-dos; or only yours under My tasks</dd>
+                            <dt>Budget</dt><dd>Record spending (manager / admin)</dd>
+                            <dt>Risks</dt><dd>Problems and worries to track</dd>
+                            <dt>AI Insights</dt><dd>Deeper AI view for meetings</dd>
+                            <dt>Portfolios</dt><dd>Groups of related projects</dd>
+                            <dt>Reports</dt><dd>Ready reports to print or share</dd>
+                            <dt>Settings</dt><dd>Admin: company, AI, people, roles</dd>
                         </dl>
                     </section>
                 </section>
@@ -60,9 +60,9 @@
                 </h2>
                 <section id="helpC" class="accordion-collapse collapse" data-bs-parent="#pmoHelpAccordion">
                     <section class="accordion-body small text-muted">
-                        <p><strong>Priority ranking</strong> — #1 is the project AI says needs attention first (from the latest full analysis).</p>
-                        <p><strong>Run AI Analysis</strong> — Refreshes rankings for all active projects. Use after big updates or before meetings.</p>
-                        <p class="mb-0"><strong>Quick start</strong> — Short checklist on Home; restore it with the button in the sidebar on this page.</p>
+                        <p><strong>Priority list</strong> — #1 is the project AI says needs attention first.</p>
+                        <p><strong>Run AI Analysis</strong> — Asks AI to refresh the whole list. Use after big updates or before meetings.</p>
+                        <p class="mb-0"><strong>Quick start</strong> — Short checklist on Home; you can bring it back with the button on this page.</p>
                     </section>
                 </section>
             </section>
@@ -193,11 +193,11 @@
                 <section id="helpL" class="accordion-collapse collapse" data-bs-parent="#pmoHelpAccordion">
                     <section class="accordion-body small text-muted">
                         @if(auth()->user()->isAdministrator() || auth()->user()->canManageSettings())
-                        <p><a href="{{ route('settings.index') }}">Settings</a> — General, AI model, auto-analysis, priority weights, users, roles.</p>
+                        <p><a href="{{ route('settings.index') }}">Settings</a> — Company details, AI choice, automatic review, priority weights, people, and roles.</p>
                         <ul class="mb-0">
-                            <li><strong>Test Connection</strong> — active provider (Groq, or OpenAI gpt-4o)</li>
-                            <li><strong>Clear AI cooldown cache</strong> — If users see stale rate-limit toasts</li>
-                            <li>API key lives on the server only (not in the browser)</li>
+                            <li><strong>Test Connection</strong> — checks that AI (Groq or OpenAI) is reachable</li>
+                            <li><strong>Clear AI cooldown</strong> — if people keep seeing “AI busy” messages</li>
+                            <li>AI connection secrets stay on the server only (never in the browser)</li>
                         </ul>
                         @else
                         <p class="mb-0">Contact your administrator for Settings, users, and API configuration.</p>
@@ -233,8 +233,8 @@
 
         <section class="pmo-card p-4 mb-3 bg-light border-0">
             <h2 class="h6 fw-bold">Full written guide</h2>
-            <p class="small text-muted mb-2">Trainers can share the full written guide in the project docs folder (User Guide). It matches this Help content with a bit more detail.</p>
-            <p class="small mb-3">See also the project README for features, architecture, modules, and presentation questions.</p>
+            <p class="small text-muted mb-2">Trainers can share the full written User Guide from the project docs folder. It matches this Help page in plain language.</p>
+            <p class="small mb-3">The README has a short overview and easy Q&amp;A for presentations.</p>
             <button type="button" class="btn btn-outline-primary btn-sm w-100" id="pmoResetQuickStart">Show quick start on Home again</button>
         </section>
 

@@ -1,161 +1,166 @@
 # PMO AI
 
-Intelligent Project Management dashboard — portfolios, projects, budget, risks, tasks, reports, and AI-powered prioritization and chat.
+PMO AI is a simple online workspace that helps you manage projects in one place — work, money, risks, and reports — and uses AI to tell you **which project needs attention first**.
 
-📘 **User Guide:** [docs/USER-GUIDE.md](docs/USER-GUIDE.md) — start here for how to use the app (also available under **Help** after login).
-
----
-
-## Features
-
-- **Dashboard** — KPIs, AI decision brief, and priority ranking so the most urgent project is clear first.
-- **Portfolios & projects** — Group work by program, manage lifecycle stages, tasks, team, and dependencies.
-- **Budget & risks** — Track expenses and utilization; maintain a risk register including AI-suggested risks.
-- **AI analysis** — Rank projects, refresh a single project brief, and optionally auto-analyze after activity.
-- **AI chat** — Portfolio assistant on every page; project-scoped chat on project detail pages.
-- **Reports** — Hub reports plus per-project completion-style reports with charts, print, and CSV.
-- **Notifications** — In-app alerts and a project Alerts tab that keeps you on the same tab after actions.
-- **Roles & access** — Administrator, Project Manager, Team Member, plus custom roles and permissions.
-- **Landing & auth** — Public landing page and secure session login.
+📘 **Start here:** [User Guide](docs/USER-GUIDE.md)  
+(You can also open **Help** after you sign in.)
 
 ---
 
-## Requirements
+## What you can do
 
-- PHP 8.1 or newer
-- MySQL or MariaDB
-- Composer
-- Web server pointing at the app’s public folder (or Laravel’s built-in server for local use)
-- Optional: Groq or OpenAI API key for live AI (demo seed data works without a key)
-
----
-
-## How AI is used (OpenAI / Groq)
-
-This project talks to AI through an **OpenAI-compatible chat API** (same style of “chat completions” request used by OpenAI).
-
-**Which AI runs**
-
-- **Default:** Groq (fast models configured in settings / environment).
-- **Optional:** OpenAI (fixed model **gpt-4o** when OpenAI is selected).
-- Admins can switch provider under **Settings → AI**. Environment defaults apply until settings are saved.
-
-**What AI does**
-
-- Portfolio ranking and executive-style summaries
-- Per-project briefs (past / current / future narrative, risk level, recommended actions)
-- Optional auto-creation of suggested risks
-- Portfolio chat and project-scoped chat replies
-
-**How it works in short**
-
-1. The app builds structured project/portfolio context (tasks, stages, budget, risks, activity).
-2. A **system prompt** sets PMO rules and the required reply shape; a **user message** carries the data and question.
-3. The selected provider returns text; analysis and chat expect **structured JSON**, which the app validates before saving or showing.
-4. Invalid or empty AI replies are rejected safely; without an API key, seeded demo AI content is used instead of live calls.
+- **Home screen** — See important numbers at a glance, a short AI summary, and a clear list of which project is #1, #2, #3…
+- **Project groups** — Keep related projects together (for example all digital projects under one group).
+- **Projects** — Track each project’s phases, daily work, team, and links to other projects.
+- **Money** — Record spending and see how it compares to the planned budget.
+- **Risks** — Log problems early; AI may also suggest risks for you to review.
+- **AI review** — Ask the system to rank projects and explain what is going well, what is stuck, and what to do next.
+- **Chat helper** — Ask questions in plain English about your work (all projects, or one project only).
+- **Reports** — Open ready-made reports, print them, or download them for sharing.
+- **Alerts** — Get reminders when something needs attention.
+- **Team access** — Different people see different things (admin, manager, team member).
 
 ---
 
-## Architecture (overview)
+## What you need to use it
 
-PMO AI is a **Laravel** web app with **Blade** views, **Bootstrap** UI, and browser JavaScript for charts and the chat widget. There is no separate Node frontend build for day-to-day use.
+- A normal web browser (Chrome, Edge, or Firefox works well)
+- An email and password from your organization
+- Internet connection (especially for live AI answers)
+- Someone in IT / admin to set up the system and connect AI if your company wants live advice
 
-**Request flow**
-
-1. Browser hits routes (login, dashboard, projects, AI endpoints).
-2. Auth and permission middleware decide what the user can see or change.
-3. Controllers load models and call **services** for scoring, progress, budget, health, and AI.
-4. AI calls go through a provider service (Groq or OpenAI), then results are stored (analysis runs, project analyses, risks, notifications) and shown in views.
-
-**Main layers**
-
-- **Presentation** — Blade layouts, project tabs (`?tab=`), dashboard, reports, Help.
-- **Application** — Controllers for projects, portfolios, tasks, risks, expenses, AI, settings, users.
-- **Domain services** — Priority scoring, project metrics/health/progress, stage templates, budget monitoring, activity logging, AI scheduling/jobs, rate-limit helpers for Groq.
-- **Data** — Eloquent models and MySQL tables for users, roles, portfolios, projects, stages, tasks, expenses, risks, AI runs, notifications, settings.
-- **Background** — Optional queued/scheduled project AI refresh when automatic analysis is enabled (needs the scheduler running in production).
-
-Activity on tasks, stages, risks, expenses, and projects can queue a debounced AI refresh so the project **AI** tab stays current.
+Sample / training logins may be provided separately for demos. Change passwords before real use.
 
 ---
 
-## Modules included
+## How AI works in this project (Groq and OpenAI)
 
-| Module | Short detail |
-|--------|----------------|
-| **Landing** | Public marketing page and entry to login. |
-| **Auth & profile** | Sign-in, logout, profile, and password change. |
-| **Home / dashboard** | KPIs, AI brief, and ranked project list. |
-| **Portfolios** | Group projects; portfolio AI summary and ranked list. |
-| **Projects** | Create/edit projects; tabbed detail (overview, stages, tasks, charts, budget/risks, team, activity, alerts, AI). |
-| **Stages** | Lifecycle phases and playbook guidance per phase. |
-| **Tasks** | Cross-project and my-tasks views; status and blockers. |
-| **Resources** | Resource pool and allocations to projects. |
-| **Budget / expenses** | Record spend; roll into actual cost and utilization. |
-| **Risks** | Risk register; AI-suggested items for human review. |
-| **Dependencies** | Links between projects that affect planning and AI context. |
-| **AI Insights** | Deeper portfolio AI report and charts. |
-| **AI chat** | Global portfolio assistant and project-only chat. |
-| **Notifications** | Bell list and project Alerts tab. |
-| **Reports** | Standard hub reports and project completion report. |
-| **Settings** | Company defaults, AI provider/model options, stage templates, priority weights. |
-| **Users & roles** | User accounts and permission-based RBAC. |
-| **Help** | In-app user guide aligned with this documentation. |
+Think of AI as a smart assistant that **reads your project information** and then gives advice.
+
+**Which AI can run**
+
+- By default the app uses **Groq** (a fast AI service).
+- An admin can switch to **OpenAI** (the well-known ChatGPT company) from **Settings**.
+- You do not put secret keys in the browser — only an admin configures this on the server.
+
+**What AI helps with**
+
+- Which project should come first
+- A short story of each project: what happened, where things stand now, what might go wrong next
+- Suggested next steps
+- Optional risk ideas for the team to check
+- Answers in the chat helper
+
+**How it works in simple steps**
+
+1. You (or the system) update project info — tasks, spending, risks, and so on.
+2. The app prepares a clear summary of that information for the AI.
+3. The AI is given rules like a PMO advisor (“be practical, focus on priority, stay honest”).
+4. The AI sends back advice in a fixed, readable form.
+5. The app checks the answer looks usable, then shows it on Home, Insights, or the project AI area.
+6. If AI is not connected yet, sample demo advice can still appear for training.
 
 ---
 
-## Questions (presentation / viva)
+## How the system is put together (simple overview)
 
-**Q: Which language and coding stack is used?**  
-**A:** Backend is PHP with the Laravel framework. Views are Blade templates. Frontend uses Bootstrap, jQuery, and chart libraries. AI is called over HTTP using an OpenAI-compatible chat API (Groq by default, or OpenAI).
+You do not need to know coding. Here is the idea:
 
-**Q: What about the database?**  
-**A:** Relational MySQL/MariaDB. Core entities include users, roles, permissions, portfolios, projects, stages, tasks, expenses, risks, dependencies, AI analysis runs, notifications, and settings, linked with normal Eloquent relationships.
+1. You open the website and sign in.
+2. The system checks who you are and what you are allowed to see or change.
+3. You click menus, fill forms, or ask the chat helper a question.
+4. The system saves your updates and, when needed, asks the AI for a fresh opinion.
+5. You see the result on screen as summaries, rankings, alerts, or chat replies.
 
-**Q: How does input and output work?**  
-**A:** Users submit forms and chat messages in the browser. Controllers validate input, update the database, and optionally send structured context to the AI. Output is HTML pages, notifications, saved AI briefs/ranks, and JSON chat replies rendered in the assistant UI.
+**Behind the scenes (still in plain words)**
 
-**Q: Which files matter and what do they do?**  
-**A:** Routes define URLs. Controllers handle requests. Models represent tables. Services hold business logic (scoring, AI, progress). Blade views render screens. JavaScript powers chat and UI helpers. Migrations/seeders create and demo the database. Settings and environment values configure AI keys and app options.
+- **Screens you use** — Home, projects, reports, help, chat button.
+- **Rules** — Who can edit budget, who can run AI, who only sees their own work.
+- **Project memory** — All project facts are stored safely so progress, money, and risks stay together.
+- **AI helper** — Called when you press Analyze / AI check, when chat is used, or when auto-refresh is turned on after big updates.
+- **Alerts** — Created when something important changes (for example a new AI warning).
+
+If auto AI refresh is on, updating tasks or risks can quietly request a new AI look after a short wait so the advice stays fresh.
+
+---
+
+## Main areas of the product
+
+| Area | In plain words |
+|------|----------------|
+| Welcome page | Public first page before login |
+| Sign in & profile | Login, logout, your name and password |
+| Home | Daily starting point — numbers, AI summary, priority list |
+| Project groups | Folders of related projects |
+| Projects | One project’s full story in tabs |
+| Phases | Steps from start to finish (plan → build → close) |
+| Tasks | To-do items and who owns them |
+| People & time | Who is on the team and how their time is shared |
+| Money | Spending against the plan |
+| Risks | Things that could go wrong |
+| Links between projects | “This project waits on that one” |
+| AI Insights | Deeper AI view for meetings |
+| Chat helper | Ask questions anytime |
+| Alerts | Reminders and warnings |
+| Reports | Printable / shareable summaries |
+| Settings | Company name, AI choice, phases, users (admin) |
+| Users & roles | Who can do what |
+| Help | This guide inside the app |
+
+---
+
+## Common questions (easy answers)
+
+**Q: What technology is this built with?**  
+**A:** It is a modern website for project offices. You use it in a browser. The team built it with standard web tools; you do not need to install anything on your computer beyond a browser.
+
+**Q: Where is the information stored?**  
+**A:** In a secure company database — people, projects, tasks, money, risks, AI results, and alerts all stay linked together so nothing is scattered in emails or spreadsheets only.
+
+**Q: How does information go in and come out?**  
+**A:** You type or select things on screen (forms, status updates, chat questions). The system saves them and shows updated pages, alerts, rankings, and AI advice. Reports can be printed or downloaded to share.
+
+**Q: What are the main parts of the product?**  
+**A:** Sign-in, Home, project groups, projects (with tabs), tasks, money, risks, AI review, chat, alerts, reports, settings, and help. Each part has one job so the screen stays clear.
 
 **Q: Which AI is used?**  
-**A:** Groq is the default provider. OpenAI (gpt-4o) can be selected in Settings. Both use the same chat-completions style integration inside the app.
+**A:** Usually **Groq**. An admin can switch to **OpenAI**. Both act as the “brain” that reads project facts and writes advice.
 
-**Q: How does AI analyze projects?**  
-**A:** The app collects metrics and narrative context (description, stages, tasks, budget, risks, recent activity), sends them with a PMO system prompt, and asks for structured JSON (priority, risk level, past/current/future insights, recommended actions). Valid results are stored and shown on Home, Insights, and the project AI tab.
+**Q: How does AI review a project?**  
+**A:** It looks at the description, phases, tasks, budget vs spend, open risks, and recent updates. Then it explains the past, the present, possible future issues, and what to do next — and ranks urgency.
 
-**Q: How are prompts turned into replies?**  
-**A:** Each call has a system prompt (role, rules, format) and user content (data and/or chat question). The model returns JSON. The app parses and validates it; good replies are shown or saved, bad ones are discarded with a safe message.
+**Q: How does the AI answer questions?**  
+**A:** Your question plus the project facts are sent to the AI with clear instructions (be helpful, stay on topic, use the real data). The reply comes back as readable advice. If the reply is empty or nonsense, the app does not treat it as real advice.
 
-**Q: How is the chatbot used in programming terms?**  
-**A:** Frontend sends the message to an authenticated AI chat endpoint (portfolio or project). The controller builds context the user is allowed to see, calls the AI provider service, expects a JSON `reply`, and returns it to the chat widget. Chat is throttled and scoped (project chat cannot discuss other projects).
+**Q: How does the chat helper work?**  
+**A:** You click the blue chat button, type a normal question, and get an answer based on projects you are allowed to see. On a project page, chat stays about **that project only**. On other pages, it can talk about your wider set of projects.
 
-**Q: What conditions are used throughout?**  
-**A:** Auth and role/permission checks; project access middleware; closed/completed project rules for some AI actions; validation on forms; AI JSON schema checks; optional auto-analysis interval/debounce; provider/rate-limit handling for Groq; chat and analysis only when a key and provider are available (otherwise demo/fallback behavior).
+**Q: What rules does the system follow?**  
+**A:** You must be signed in. Your role controls what you can change. Completed or cancelled projects are handled carefully. Forms check that required fields are filled. AI answers are checked before they are shown. Chat and AI only work fully when an admin has connected an AI service.
 
-**Q: What are the main limitations of the dashboard?**  
-**A:** Live AI needs a valid API key and network access. Analysis depends on data quality (descriptions, tasks, risks). Malformed AI JSON is rejected. Auto-analysis needs the scheduler in production. Free hosting may limit some static assets. AI suggestions (especially risks) need human review before acting.
+**Q: What are the limits?**  
+**A:** Live AI needs internet and a connected AI service. Advice is only as good as the data you enter. AI can suggest risks, but people must review them. Automatic refresh needs the system to be set up correctly by IT. Always treat AI as a helper, not the final decision-maker.
 
-**Q: Does the system follow MVC?**  
-**A:** Yes in Laravel style: routes → controllers → models/services → Blade views. Heavier logic sits in services rather than fat controllers.
+**Q: Is there a clear structure to the product?**  
+**A:** Yes. You use screens → the system applies your role’s rules → it saves or updates project information → when needed it asks AI → then it shows you the result. That keeps daily use simple even though a lot happens in the background.
 
 **Q: How do login and roles work?**  
-**A:** Session-based login. Roles (Administrator, Project Manager, Team Member, or custom) map to permissions that gate menus and actions such as settings, users, or running AI.
+**A:** Everyone signs in with email and password. Administrators manage the whole system. Project managers run delivery, budget, and AI reviews. Team members mainly work on assigned projects and tasks. Extra custom roles can be created if needed.
 
-**Q: What is the project lifecycle in the app?**  
-**A:** Projects move through configurable stages (e.g. initiation through closure), with tasks and progress feeding health and AI. Status can include active, completed, or cancelled; completed/cancelled projects are treated differently for ongoing AI refresh.
+**Q: How does a project move from start to finish?**  
+**A:** Through phases (for example start, plan, deliver, test, close). Tasks and progress feed into the project’s health. When a project is finished or cancelled, day-to-day AI refresh treats it differently from active work.
 
-**Q: When does AI run — manual, automatic, or both?**  
-**A:** Both. Users can run portfolio or project analysis from buttons. If automatic analysis is enabled, meaningful activity can queue a debounced refresh.
+**Q: When does AI run — by button, by itself, or both?**  
+**A:** Both. You can press **Run AI Analysis**, **Analyze** on a group, or **AI check** on a project. If automatic review is turned on, important updates can trigger a fresh look after a short delay.
 
-**Q: What data is sent to the AI?**  
-**A:** Structured summaries: project identity and description, stage/task progress, budget vs spend, open risks, dependencies, and recent activity — not raw secret credentials. Chat also receives conversation turns plus portfolio or single-project context.
+**Q: What information does AI see?**  
+**A:** Project name and description, phase and task progress, budget vs spend, open risks, links to other projects, and recent activity. It does not need your password. Chat also sees the recent conversation so answers stay useful.
 
-**Q: What if the AI API fails or is rate-limited?**  
-**A:** The UI shows a clear error or unavailable message. Analysis is not partially saved as “valid.” Groq-related cooldown/cache can be cleared by an admin in Settings when needed.
+**Q: What if AI is slow, busy, or unavailable?**  
+**A:** You see a clear message that advice is not available right now. The system does not pretend a failed answer is good advice. An admin can clear temporary AI “busy” blocks in Settings if needed.
 
-**Q: How are API keys kept safe?**  
-**A:** Keys live in server environment / settings storage, not in the browser. Pages use login, CSRF protection on posts, and permission checks so only authorized users trigger AI or admin actions.
+**Q: How are AI secrets kept safe?**  
+**A:** Connection keys stay on the company server. You never type them into the website. Only signed-in people with the right role can run AI or change settings.
 
-**Q: If you had one more month, what would you improve?**  
-**A:** Typical answers: richer offline fallbacks, clearer AI explainability, stronger mobile polish, more report templates, and tighter hosting/ops docs for production cron and queues.
+**Q: If we had more time, what would improve next?**  
+**A:** Clearer explanations of AI advice, better experience on phones, more ready-made report layouts, and smoother setup for companies that want automatic refresh every day.
