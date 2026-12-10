@@ -4,14 +4,64 @@ namespace App\Services;
 
 use App\Models\Project;
 use App\Models\ProjectRisk;
+use App\Models\ProjectStage;
 use App\Support\PmoConstants;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 class AiDetectedRiskService
 {
+    public const MIN_RISKS_PER_STAGE = 5;
+
     public function enabled(): bool
     {
         return filter_var(config('services.groq.auto_create_risks', true), FILTER_VALIDATE_BOOL);
+    }
+
+    /**
+     * On project create, seed at least five AI risks for every delivery stage.
+     * Risks are stored now and shown stage-wise as the project moves.
+     *
+     * @param  array<string, mixed>  $aiData
+     * @return array{created: int, error: ?string}
+     */
+    public function createStagePlanFromIntake(Project $project, array $aiData, int $analysisRunId): array
+    {
+        if (! $this->enabled()) {
+            return ['created' => 0, 'error' => null];
+        }
+
+        $project->load(['stages', 'risks']);
+        if ($project->stages->isEmpty()) {
+            return ['created' => 0, 'error' => null];
+        }
+
+        $byStage = $this->groupRiskIdeasByStage($project, $aiData);
+        $created = 0;
+
+        try {
+            foreach ($project->stages->sortBy('sort_order') as $stage) {
+                $ideas = $byStage[(int) $stage->id] ?? [];
+                $ideas = $this->ensureMinimumRiskIdeas($project, $stage, $ideas, self::MIN_RISKS_PER_STAGE);
+                $created += $this->createFromSuggestions(
+                    $project->fresh(['risks']),
+                    array_map(function (array $item) use ($stage) {
+                        $item['stage_name'] = $stage->name;
+                        $item['project_stage_id'] = $stage->id;
+                        $item['needed'] = true;
+
+                        return $item;
+                    }, $ideas),
+                    $analysisRunId
+                );
+            }
+        } catch (\Throwable $e) {
+            Log::warning('AI stage risk seeding failed', ['project_id' => $project->id, 'message' => $e->getMessage()]);
+
+            return ['created' => $created, 'error' => $e->getMessage()];
+        }
+
+        return ['created' => $created, 'error' => null];
     }
 
     /**
@@ -154,7 +204,7 @@ class AiDetectedRiskService
             return 0;
         }
 
-        $project->loadMissing('risks');
+        $project->loadMissing(['risks', 'stages']);
         $knownTitles = $this->knownRiskTitleIndex($project);
         $created = 0;
 
@@ -184,6 +234,7 @@ class AiDetectedRiskService
             ProjectRisk::create([
                 'risk_code' => $this->nextRiskCode(),
                 'project_id' => $project->id,
+                'project_stage_id' => $this->resolveStageId($project, $item),
                 'title' => Str::limit($title, 255),
                 'description' => $reason !== '' ? $reason : 'Identified automatically by AI analysis (run #'.$analysisRunId.').',
                 'type' => $type,
@@ -298,6 +349,35 @@ class AiDetectedRiskService
                     'type' => $item['type'] ?? 'Risk',
                     'mitigation_action' => $item['mitigation_action'] ?? null,
                     'needed' => $item['needed'] ?? null,
+                    'stage_name' => $item['stage_name'] ?? null,
+                    'project_stage_id' => $item['project_stage_id'] ?? null,
+                ];
+            }
+        }
+
+        $plans = is_array($data['stage_plans'] ?? null) ? $data['stage_plans'] : [];
+        foreach ($plans as $plan) {
+            if (! is_array($plan) || ! is_array($plan['risks'] ?? null)) {
+                continue;
+            }
+            $stageName = trim((string) ($plan['stage_name'] ?? ''));
+            foreach ($plan['risks'] as $item) {
+                if (! is_array($item)) {
+                    continue;
+                }
+                $title = trim((string) ($item['title'] ?? $item['risk'] ?? ''));
+                if ($title === '') {
+                    continue;
+                }
+                $suggestions[] = [
+                    'title' => $title,
+                    'reason' => trim((string) ($item['reason'] ?? $item['description'] ?? '')),
+                    'severity' => $item['severity'] ?? 'Medium',
+                    'type' => $item['type'] ?? 'Risk',
+                    'mitigation_action' => $item['mitigation_action'] ?? null,
+                    'needed' => $item['needed'] ?? true,
+                    'stage_name' => $stageName !== '' ? $stageName : ($item['stage_name'] ?? null),
+                    'project_stage_id' => $item['project_stage_id'] ?? null,
                 ];
             }
         }
@@ -314,6 +394,153 @@ class AiDetectedRiskService
         }
 
         return $unique;
+    }
+
+    /**
+     * @param  array<string, mixed>  $aiData
+     * @return array<int, list<array<string, mixed>>>
+     */
+    protected function groupRiskIdeasByStage(Project $project, array $aiData): array
+    {
+        $grouped = [];
+        foreach ($project->stages as $stage) {
+            $grouped[(int) $stage->id] = [];
+        }
+
+        foreach ($this->collectSuggestions($aiData) as $item) {
+            $stage = null;
+            if (! empty($item['project_stage_id'])) {
+                $stage = $project->stages->firstWhere('id', (int) $item['project_stage_id']);
+            }
+            if (! $stage) {
+                $stage = $this->matchStage($project, (string) ($item['stage_name'] ?? ''));
+            }
+            if (! $stage) {
+                continue;
+            }
+            $grouped[(int) $stage->id][] = $item;
+        }
+
+        return $grouped;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $ideas
+     * @return list<array<string, mixed>>
+     */
+    protected function ensureMinimumRiskIdeas(Project $project, ProjectStage $stage, array $ideas, int $minimum): array
+    {
+        $seen = [];
+        $unique = [];
+        foreach ($ideas as $item) {
+            $title = trim((string) ($item['title'] ?? ''));
+            if ($title === '') {
+                continue;
+            }
+            $key = $this->normalizeTitle($title);
+            if (isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            $unique[] = $item;
+        }
+
+        foreach ($this->fallbackRisksForStage($project, $stage) as $fallback) {
+            if (count($unique) >= $minimum) {
+                break;
+            }
+            $key = $this->normalizeTitle($fallback['title']);
+            if (isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            $unique[] = $fallback;
+        }
+
+        return array_slice($unique, 0, max($minimum, count($unique)));
+    }
+
+    /**
+     * @return list<array{title: string, reason: string, severity: string, type: string, mitigation_action: string}>
+     */
+    protected function fallbackRisksForStage(Project $project, ProjectStage $stage): array
+    {
+        $name = $stage->name;
+        $projectName = $project->name;
+
+        return [
+            [
+                'title' => "Unclear {$name} scope for {$projectName}",
+                'reason' => "{$name} may start without a shared definition of done.",
+                'severity' => 'Medium',
+                'type' => 'Risk',
+                'mitigation_action' => "Agree {$name} scope and exit criteria with stakeholders.",
+            ],
+            [
+                'title' => "{$name} owner or capacity gap",
+                'reason' => "Work in {$name} may stall if owners or time are missing.",
+                'severity' => 'High',
+                'type' => 'Risk',
+                'mitigation_action' => "Assign a stage owner and confirm capacity for {$name}.",
+            ],
+            [
+                'title' => "Late decisions blocking {$name}",
+                'reason' => "Approvals or decisions may arrive too late for {$name}.",
+                'severity' => 'Medium',
+                'type' => 'Risk',
+                'mitigation_action' => "Book decision points early in {$name}.",
+            ],
+            [
+                'title' => "Hidden dependencies in {$name}",
+                'reason' => "{$name} may depend on other teams or systems that are not listed yet.",
+                'severity' => 'Medium',
+                'type' => 'Risk',
+                'mitigation_action' => "Map dependencies before deep work in {$name}.",
+            ],
+            [
+                'title' => "Quality or rework risk in {$name}",
+                'reason' => "Rushing {$name} can create rework later.",
+                'severity' => 'Medium',
+                'type' => 'Risk',
+                'mitigation_action' => "Use a short quality checklist before leaving {$name}.",
+            ],
+            [
+                'title' => "Stakeholder alignment risk in {$name}",
+                'reason' => "Misaligned expectations during {$name} can delay the next phase.",
+                'severity' => 'Low',
+                'type' => 'Risk',
+                'mitigation_action' => "Share a short {$name} status update with stakeholders.",
+            ],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $item
+     */
+    protected function resolveStageId(Project $project, array $item): ?int
+    {
+        if (! empty($item['project_stage_id'])) {
+            $id = (int) $item['project_stage_id'];
+            if ($project->stages->firstWhere('id', $id) || $project->stages()->whereKey($id)->exists()) {
+                return $id;
+            }
+        }
+
+        $stage = $this->matchStage($project, (string) ($item['stage_name'] ?? ''));
+
+        return $stage?->id;
+    }
+
+    protected function matchStage(Project $project, string $stageName): ?ProjectStage
+    {
+        $stageName = trim($stageName);
+        if ($stageName === '') {
+            return null;
+        }
+
+        $project->loadMissing('stages');
+
+        return $project->stages->first(fn ($s) => Str::lower($s->name) === Str::lower($stageName));
     }
 
     public function isLaterPhaseWatchItem(Project $project, string $blob): bool

@@ -294,17 +294,27 @@
     </section>
 
     <section class="tab-pane fade @if($activeProjectTab === 'stages') show active @endif" id="tab-stages" role="tabpanel">
-        <p class="small text-muted mb-2">To move to the next phase: complete this stage’s tasks, clear blockers, then set status to <strong>Completed</strong> when progress is 100%.</p>
+        <p class="small text-muted mb-2">When the project was created, AI prepared tasks and risks for each stage. Focus on the <strong>current</strong> stage first. To move on: finish that stage’s tasks, clear blockers, then set status to <strong>Completed</strong> at 100%.</p>
         <section class="row g-3">
             @foreach($project->stages as $stage)
+                @php
+                    $stageTasks = $project->tasks->where('project_stage_id', $stage->id)->values();
+                    $stageRisks = $project->risks->where('project_stage_id', $stage->id)->values();
+                    $openStageRisks = $stageRisks->filter->isOpen();
+                    $isCurrentStage = $stage->name === $project->current_stage || (int) $stage->id === (int) $project->current_project_stage_id;
+                @endphp
                 <section class="col-md-6 col-lg-4">
-                    <section class="pmo-card p-3 h-100 {{ $stage->name === $project->current_stage ? 'border border-primary' : '' }}">
+                    <section class="pmo-card p-3 h-100 {{ $isCurrentStage ? 'border border-primary' : '' }}">
                         <div class="d-flex justify-content-between align-items-start mb-2">
                             <h6 class="fw-semibold mb-0">{{ $stage->name }}</h6>
                             <span class="badge text-bg-light border">{{ $stage->status }}</span>
                         </div>
+                        @if($isCurrentStage)
+                            <p class="small text-primary mb-2"><i class="bi bi-geo-alt me-1"></i>Current stage — work these tasks and risks now</p>
+                        @endif
                         <section class="pmo-progress mb-2"><span style="width:{{ $stage->progress }}%"></span></section>
                         <p class="small mb-1"><span class="text-muted">Progress:</span> {{ $stage->progress }}%</p>
+                        <p class="small mb-1"><span class="text-muted">AI plan:</span> {{ $stageTasks->count() }} tasks · {{ $openStageRisks->count() }} open risks</p>
                         @if($stage->planned_completion_date)
                             <p class="small mb-1"><span class="text-muted">Target:</span> {{ $stage->planned_completion_date->format('M d, Y') }}</p>
                         @endif
@@ -314,6 +324,40 @@
                         @if($stage->blockers)
                             <p class="small text-warning mb-2"><i class="bi bi-exclamation-triangle me-1"></i>{{ $stage->blockers }}</p>
                         @endif
+
+                        @if($stageTasks->isNotEmpty())
+                            <p class="small fw-semibold mb-1 mt-2">Stage tasks</p>
+                            <ul class="small mb-2 ps-3">
+                                @foreach($stageTasks->take(5) as $task)
+                                    <li class="mb-1">
+                                        {{ $task->title }}
+                                        <span class="text-muted">({{ $task->status }})</span>
+                                    </li>
+                                @endforeach
+                                @if($stageTasks->count() > 5)
+                                    <li class="text-muted">+{{ $stageTasks->count() - 5 }} more on Tasks tab</li>
+                                @endif
+                            </ul>
+                        @endif
+
+                        @if($openStageRisks->isNotEmpty())
+                            <p class="small fw-semibold mb-1">Stage risks</p>
+                            <ul class="small mb-2 ps-3">
+                                @foreach($openStageRisks->take(5) as $risk)
+                                    <li class="mb-1">
+                                        {{ $risk->title }}
+                                        <span class="badge text-bg-light border">{{ $risk->severity }}</span>
+                                        @if($risk->ai_suggested)<span class="badge text-bg-primary" style="font-size:.65rem">AI</span>@endif
+                                    </li>
+                                @endforeach
+                                @if($openStageRisks->count() > 5)
+                                    <li class="text-muted">+{{ $openStageRisks->count() - 5 }} more on Budget &amp; risks</li>
+                                @endif
+                            </ul>
+                        @elseif($stageRisks->isEmpty() && $isCurrentStage)
+                            <p class="small text-muted mb-2">No stage risks yet — run <strong>AI check</strong> after the project description is saved if intake is still pending.</p>
+                        @endif
+
                         <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editStage{{ $stage->id }}">Edit stage</button>
                     </section>
                 </section>
@@ -323,15 +367,19 @@
 
     <section class="tab-pane fade @if($activeProjectTab === 'tasks') show active @endif" id="tab-work" role="tabpanel">
         <section class="d-flex justify-content-between mb-2 flex-wrap gap-2">
-            <span class="small text-muted">{{ $project->tasks->count() }} tasks total</span>
+            <span class="small text-muted">{{ $project->tasks->count() }} tasks total · focus current stage first</span>
             <a href="{{ route('tasks.index',['project_id'=>$project->id]) }}" class="btn btn-sm btn-primary">Manage tasks</a>
         </section>
         <section class="pmo-card table-responsive">
             <table class="table table-compact mb-0 align-middle">
-                <thead><tr><th>Code</th><th>Task</th><th>Assignee</th><th>Status</th><th>Progress</th><th>Due</th><th></th></tr></thead>
+                <thead><tr><th>Code</th><th>Task</th><th>Stage</th><th>Assignee</th><th>Status</th><th>Progress</th><th>Due</th><th></th></tr></thead>
                 <tbody>
-                @forelse($project->tasks as $task)
-                    <tr @class(['table-warning'=>$task->isOverdue()])>
+                @forelse($project->tasks->sortBy(fn ($t) => sprintf('%04d-%s', (int) ($t->stage?->sort_order ?? $project->stages->firstWhere('id', $t->project_stage_id)?->sort_order ?? 999), $t->title)) as $task)
+                    @php
+                        $taskStage = $project->stages->firstWhere('id', $task->project_stage_id);
+                        $taskIsCurrent = $taskStage && ((int) $taskStage->id === (int) $project->current_project_stage_id || $taskStage->name === $project->current_stage);
+                    @endphp
+                    <tr @class(['table-warning'=>$task->isOverdue(), 'table-primary'=>$taskIsCurrent && !$task->isOverdue()])>
                         <td class="small text-muted">{{ $task->task_code }}</td>
                         <td>
                             {{ $task->title }}
@@ -339,6 +387,7 @@
                                 <span class="d-block small text-danger">{{ $task->blocker_reason }}</span>
                             @endif
                         </td>
+                        <td class="small">{{ $taskStage?->name ?? '—' }}</td>
                         <td class="small">{{ $task->assignee?->name ?? '—' }}</td>
                         <td>{{ $task->status }}</td>
                         <td class="small">{{ $task->progress }}%</td>
@@ -355,7 +404,7 @@
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="7" class="text-muted">No tasks yet.</td></tr>
+                    <tr><td colspan="8" class="text-muted">No tasks yet. After project create, AI adds at least five tasks per stage.</td></tr>
                 @endforelse
                 </tbody>
             </table>

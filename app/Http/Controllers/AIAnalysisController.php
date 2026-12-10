@@ -565,8 +565,15 @@ class AIAnalysisController extends Controller
 
         $this->budgetMonitor->notifyIfNeeded($project, $budgetSnapshot);
 
+        $risksAdded = 0;
         if ($isIntake) {
             $this->aiTasks->createTasksFromIntake($project->fresh(['stages', 'tasks']), $data);
+            $stageRiskSeed = $this->aiRisks->createStagePlanFromIntake(
+                $project->fresh(['stages', 'risks']),
+                $data,
+                $run->id
+            );
+            $risksAdded += (int) ($stageRiskSeed['created'] ?? 0);
         }
 
         $project->update([
@@ -631,21 +638,26 @@ class AIAnalysisController extends Controller
             ]);
         }
 
-        $risksAdded = 0;
-        if ($riskOutcome['create'] !== []) {
-            $risksAdded = $this->aiRisks->createFromSuggestions($project, $riskOutcome['create'], $run->id);
-            if ($risksAdded > 0) {
-                $this->notifications->notifyProjectStakeholders($project, [
-                    'project_id' => $project->id,
-                    'type' => 'AI Risk Detected',
-                    'severity' => 'Medium',
-                    'title' => $risksAdded.' new risk(s) added by AI',
-                    'message' => 'AI logged a current delivery problem. Later-phase ideas stay as suggestions and were not added.',
-                    'current_stage' => $project->current_stage,
-                    'recommended_action' => 'Review the new risk. Suggested items on the AI tab were not added to the register.',
-                    'dedupe_key' => 'ai_risks_'.$project->id.'_'.$run->id,
-                ]);
-            }
+        if (! $isIntake && $riskOutcome['create'] !== []) {
+            $extraRisks = $this->aiRisks->createFromSuggestions($project->fresh(['risks', 'stages']), $riskOutcome['create'], $run->id);
+            $risksAdded += $extraRisks;
+        }
+
+        if ($risksAdded > 0) {
+            $this->notifications->notifyProjectStakeholders($project, [
+                'project_id' => $project->id,
+                'type' => 'AI Risk Detected',
+                'severity' => 'Medium',
+                'title' => $risksAdded.' new risk(s) added by AI',
+                'message' => $isIntake
+                    ? 'AI prepared stage-wise risks when the project was created. Open each stage to review its risks and tasks.'
+                    : 'AI logged a current delivery problem. Later-phase ideas stay as suggestions and were not added.',
+                'current_stage' => $project->current_stage,
+                'recommended_action' => $isIntake
+                    ? 'Open the Stages tab to see tasks and risks for the current phase.'
+                    : 'Review the new risk. Suggested items on the AI tab were not added to the register.',
+                'dedupe_key' => 'ai_risks_'.$project->id.'_'.$run->id,
+            ]);
         }
 
         $this->settings->set('last_successful_ai_analysis', now()->toDateTimeString(), 'string', 'ai');
@@ -729,23 +741,23 @@ Return JSON only with these keys:
 - past_summary ("New project — no delivery history yet.")
 - current_status (starting position: plan, budget, timeline as stated)
 - future_outlook (risks and milestones likely in next 2–6 months)
-- future_risks (array up to 5 of {title, reason, severity, type [Risk|Issue], mitigation_action, needed})
-- suggested_risks (same shape). Set needed true only for a problem already visible in the plan (blocked work, overdue date, or budget already over). Later-phase ideas stay needed false and are shown as suggestions, not created as risks.
+- future_risks (optional short list of overall watch items)
+- suggested_risks (optional overall list). Prefer putting stage-specific items inside stage_plans.
+- stage_plans (REQUIRED array — one object for EVERY name in planned_stages). Each object MUST include:
+  - stage_name (exact match from planned_stages)
+  - tasks (array of AT LEAST 5 objects). Each: title, description, priority (Low|Medium|High|Critical), weight (optional 1-20)
+  - risks (array of AT LEAST 5 objects). Each: title, reason, severity, type (Risk|Issue), mitigation_action
+  Tasks and risks must be specific to this project and that stage. Do not reuse the same title across stages.
 - changes_detected (array, e.g. "Project charter captured")
 - stage_analysis, costing_analysis, resource_analysis, dependency_analysis (brief)
 - recommended_actions (array)
-- suggested_tasks (array of 4 to 5 objects for kickoff work). Each object MUST include:
-  - title (string, specific to this project)
-  - description (short string)
-  - priority (Low|Medium|High|Critical)
-  - stage_name (optional — match a name from planned_stages when possible)
-  - weight (optional integer 1-20)
-  Do not duplicate titles. Tasks must be actionable and tied to features/description.
+- suggested_tasks (optional flat list; stage_plans.tasks is preferred)
 - budget_monitoring (object): approved_budget, actual_expenses, remaining_budget, budget_overrun,
   recommendation (On Hold|Cancelled|Continue Monitoring), reason (plain English)
 - missing_information (gaps in the description)
 - requires_attention (boolean)
 
+The app saves stage_plans tasks and risks when the project is created, then shows them stage by stage.
 If description and features are empty, say so in missing_information and set risk_level at least Medium.
 Do not invent facts not implied by the description, features, or other fields.
 PROMPT;

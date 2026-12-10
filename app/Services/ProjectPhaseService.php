@@ -330,7 +330,7 @@ class ProjectPhaseService
         ])->values()->all();
 
         $blockedTasks = $stageTasks->where('status', 'Blocked')->values();
-        $openRisks = $project->risks->filter(fn ($r) => $r->isOpen())->values();
+        $openRisks = $this->openRisksForStage($project, $current)->values();
 
         $completionPct = $current ? (float) $current->progress : 0.0;
         $readyForNext = $current && $this->stageMeetsCompletionCriteria($current, $project);
@@ -475,6 +475,26 @@ class ProjectPhaseService
         $steps[] = 'When '.$phaseName.' shows 100% and no blockers, advance to '.$nextName.' via Stages → Edit (Completed), or the app updates automatically when all stage tasks are done.';
 
         return $steps;
+    }
+
+    /**
+     * Prefer risks linked to the current stage; include unassigned open risks as fallback.
+     *
+     * @return \Illuminate\Support\Collection<int, \App\Models\ProjectRisk>
+     */
+    public function openRisksForStage(Project $project, ?ProjectStage $stage)
+    {
+        $open = $project->risks->filter(fn ($r) => $r->isOpen());
+        if (! $stage) {
+            return $open->values();
+        }
+
+        $forStage = $open->filter(fn ($r) => (int) ($r->project_stage_id ?? 0) === (int) $stage->id);
+        if ($forStage->isNotEmpty()) {
+            return $forStage->values();
+        }
+
+        return $open->filter(fn ($r) => empty($r->project_stage_id))->values();
     }
 
     /**

@@ -123,7 +123,7 @@ class ProjectController extends Controller
 
         $this->activity->logAndScheduleAi(auth()->id(), 'project_created', $project, $project, 'Project created');
 
-        return redirect()->route('projects.show', $project)->with('success', 'Project created. AI is analyzing your description and will show risks and outlook on this page.');
+        return redirect()->route('projects.show', $project)->with('success', 'Project created. AI is preparing at least five tasks and five risks for each stage — open the Stages tab when ready.');
     }
 
     public function show(Request $request, Project $project)
