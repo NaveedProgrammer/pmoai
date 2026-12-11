@@ -18,7 +18,7 @@ class PmoConstants
 
     public const RISK_SEVERITY = ['Low', 'Medium', 'High', 'Critical'];
 
-    public const RISK_STATUSES = ['Open', 'In Progress', 'Resolved', 'Closed'];
+    public const RISK_STATUSES = ['Open', 'In Progress', 'Pending Approval', 'Resolved', 'Closed'];
 
     public const AI_RUN_STATUSES = ['pending', 'analyzing', 'completed', 'failed', 'outdated'];
 

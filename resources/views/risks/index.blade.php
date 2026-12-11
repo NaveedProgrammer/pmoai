@@ -91,7 +91,7 @@
             </thead>
             <tbody>
             @foreach($stageRisks as $risk)
-            <tr @class(['table-success'=>in_array($risk->status,['Resolved','Closed'],true)])>
+            <tr @class(['table-success'=>in_array($risk->status,['Resolved','Closed'],true), 'table-warning'=>$risk->isPendingApproval()])>
                 <td>{{ $risk->risk_code }}</td>
                 <td>{{ $risk->project?->project_code }}</td>
                 <td>
@@ -100,10 +100,22 @@
                     @if($risk->description)<span class="d-block small text-muted">{{ \Illuminate\Support\Str::limit($risk->description, 120) }}</span>@endif
                 </td>
                 <td>{{ $risk->severity }}</td>
-                <td><span class="pmo-badge badge-health-default">{{ $risk->status }}</span></td>
+                <td>
+                    <span class="pmo-badge badge-health-default">{{ $risk->status }}</span>
+                    @if($risk->isPendingApproval())
+                        <span class="badge text-bg-warning text-dark ms-1">Pending</span>
+                    @endif
+                </td>
                 <td class="text-end text-nowrap">
                     <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#editRisk{{ $risk->id }}">Edit</button>
-                    @if(!in_array($risk->status, ['Resolved','Closed'], true))
+                    @if($risk->isPendingApproval() && $risk->project)
+                        @include('partials.work-item-approval-actions', [
+                            'item' => $risk,
+                            'canApprove' => app(\App\Services\WorkItemApprovalService::class)->canApprove(auth()->user(), $risk->project),
+                            'approveUrl' => route('risks.approve', $risk),
+                            'rejectUrl' => route('risks.reject', $risk),
+                        ])
+                    @elseif(!in_array($risk->status, ['Resolved','Closed'], true))
                         <form method="post" action="{{ route('risks.status', $risk) }}" class="d-inline">@csrf @method('PATCH')
                             <input type="hidden" name="status" value="Resolved">
                             <button class="btn btn-sm btn-success">Resolve</button>

@@ -392,16 +392,29 @@
                         </td>
                         <td class="small">{{ $taskStage?->name ?? '—' }}</td>
                         <td class="small">{{ $task->assignee?->name ?? '—' }}</td>
-                        <td>{{ $task->status }}</td>
+                        <td>
+                            {{ $task->status }}
+                            @if($task->isPendingApproval())
+                                <span class="badge text-bg-warning text-dark ms-1">Pending approval</span>
+                            @endif
+                        </td>
                         <td class="small">{{ $task->progress }}%</td>
                         <td class="small">{{ $task->due_date?->format('M d, Y') ?? '—' }}</td>
                         <td class="text-end text-nowrap">
                             <button type="button" class="btn btn-sm btn-link" data-bs-toggle="modal" data-bs-target="#editTask{{ $task->id }}">Edit</button>
-                            @if($task->status !== 'Completed')
+                            @if($task->isPendingApproval())
+                                @include('partials.work-item-approval-actions', [
+                                    'item' => $task,
+                                    'canApprove' => app(\App\Services\WorkItemApprovalService::class)->canApprove(auth()->user(), $project),
+                                    'approveUrl' => route('tasks.approve', $task),
+                                    'rejectUrl' => route('tasks.reject', $task),
+                                    'returnTab' => true,
+                                ])
+                            @elseif($task->status !== 'Completed')
                                 <form method="post" action="{{ route('tasks.status', $task) }}" class="d-inline">@csrf @method('PATCH') @include('partials.project-return-tab')
                                     <input type="hidden" name="status" value="Completed">
                                     <input type="hidden" name="progress" value="100">
-                                    <button class="btn btn-sm btn-success py-0">Done</button>
+                                    <button class="btn btn-sm btn-success py-0" title="{{ auth()->user()->isProjectManager() ? 'Complete now' : 'Submit for Admin/PM approval' }}">Done</button>
                                 </form>
                             @endif
                         </td>
@@ -516,20 +529,33 @@
                                 <thead><tr><th>Code</th><th>Title</th><th>Severity</th><th>Status</th><th></th></tr></thead>
                                 <tbody>
                                 @foreach($stageRisks->sortByDesc(fn($r)=>$r->isOpen()) as $risk)
-                                    <tr @class(['table-success'=>in_array($risk->status,['Resolved','Closed'],true)])>
+                                    <tr @class(['table-success'=>in_array($risk->status,['Resolved','Closed'],true), 'table-warning'=>$risk->isPendingApproval()])>
                                         <td class="small text-muted">{{ $risk->risk_code }}</td>
                                         <td>
                                             {{ $risk->title }}
                                             @if($risk->ai_suggested)<span class="badge text-bg-primary ms-1" style="font-size:.65rem">AI</span>@endif
                                         </td>
                                         <td>{{ $risk->severity }}</td>
-                                        <td class="small">{{ $risk->status }}</td>
+                                        <td class="small">
+                                            {{ $risk->status }}
+                                            @if($risk->isPendingApproval())
+                                                <span class="badge text-bg-warning text-dark ms-1">Pending</span>
+                                            @endif
+                                        </td>
                                         <td class="text-end text-nowrap">
                                             <button type="button" class="btn btn-sm btn-link py-0" data-bs-toggle="modal" data-bs-target="#editRisk{{ $risk->id }}">Edit</button>
-                                            @if(!in_array($risk->status, ['Resolved','Closed'], true))
+                                            @if($risk->isPendingApproval())
+                                                @include('partials.work-item-approval-actions', [
+                                                    'item' => $risk,
+                                                    'canApprove' => app(\App\Services\WorkItemApprovalService::class)->canApprove(auth()->user(), $project),
+                                                    'approveUrl' => route('risks.approve', $risk),
+                                                    'rejectUrl' => route('risks.reject', $risk),
+                                                    'returnTab' => true,
+                                                ])
+                                            @elseif(!in_array($risk->status, ['Resolved','Closed'], true))
                                                 <form method="post" action="{{ route('risks.status', $risk) }}" class="d-inline">@csrf @method('PATCH') @include('partials.project-return-tab')
                                                     <input type="hidden" name="status" value="Resolved">
-                                                    <button class="btn btn-sm btn-success py-0">Resolve</button>
+                                                    <button class="btn btn-sm btn-success py-0" title="{{ auth()->user()->isProjectManager() ? 'Resolve now' : 'Submit for Admin/PM approval' }}">Resolve</button>
                                                 </form>
                                             @endif
                                         </td>

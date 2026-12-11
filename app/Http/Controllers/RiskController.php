@@ -9,6 +9,7 @@ use App\Models\ProjectRisk;
 use App\Models\ProjectStage;
 use App\Services\ActivityLogService;
 use App\Services\NotificationService;
+use App\Services\WorkItemApprovalService;
 use App\Support\PmoConstants;
 use App\Support\ProjectTabRedirect;
 use Illuminate\Http\Request;
@@ -20,12 +21,13 @@ class RiskController extends Controller
     public function __construct(
         private ActivityLogService $activity,
         private NotificationService $notifications,
+        private WorkItemApprovalService $approvals,
     ) {}
 
     public function index(Request $request)
     {
         $projectIds = $this->accessibleProjectIds();
-        $query = ProjectRisk::with(['project', 'stage'])->whereIn('project_id', $projectIds);
+        $query = ProjectRisk::with(['project', 'stage', 'completionRequester'])->whereIn('project_id', $projectIds);
         if ($request->filled('status')) {
             $query->where('status', $request->status);
         }
@@ -92,14 +94,34 @@ class RiskController extends Controller
             'mitigation_action' => 'nullable|string',
             'target_resolution_date' => 'nullable|date',
         ]);
-        $resolvedNow = in_array($data['status'], ['Resolved', 'Closed'], true)
-            && ! in_array($risk->status, ['Resolved', 'Closed'], true);
-        $risk->update($data);
+
+        $user = auth()->user();
         $project = $risk->project;
+        $wantsResolve = in_array($data['status'], ['Resolved', 'Closed'], true)
+            && ! in_array($risk->status, ['Resolved', 'Closed'], true);
+
+        if ($wantsResolve && $this->approvals->needsApproval($user)) {
+            unset($data['status']);
+            $risk->update($data);
+            $this->approvals->markRiskPendingApproval($risk->fresh(), $user);
+            $this->activity->log(auth()->id(), 'risk_resolve_requested', $risk, 'Resolve submitted for Admin/PM approval');
+
+            return ProjectTabRedirect::afterProjectAction($project, $request, [
+                'success' => 'Risk sent for Admin/PM approval. It will close after approval.',
+            ]);
+        }
+
+        $resolvedNow = $wantsResolve;
+        if ($resolvedNow) {
+            $data['approval_status'] = 'approved';
+            $data['approved_by'] = $user->id;
+            $data['approved_at'] = now();
+        }
+
+        $risk->update($data);
+
         if ($project && $resolvedNow) {
-            if (in_array($data['status'], ['Resolved', 'Closed'], true)) {
-                $this->notifications->clearActiveRiskAlertsForProject($project);
-            }
+            $this->notifications->clearActiveRiskAlertsForProject($project);
             $health = $this->activity->logAndRefreshHealth(auth()->id(), 'risk_resolved', $project, $risk, 'Risk '.$data['status']);
 
             return ProjectTabRedirect::afterProjectAction($project, $request, ['success' => 'Risk '.$data['status'].'. Health is now '.$health.'.']);
@@ -118,10 +140,30 @@ class RiskController extends Controller
         $data = $request->validate([
             'status' => 'required|in:'.implode(',', PmoConstants::RISK_STATUSES),
         ]);
-        $resolvedNow = in_array($data['status'], ['Resolved', 'Closed'], true)
-            && ! in_array($risk->status, ['Resolved', 'Closed'], true);
-        $risk->update($data);
+
+        $user = auth()->user();
         $project = $risk->project;
+        $wantsResolve = in_array($data['status'], ['Resolved', 'Closed'], true)
+            && ! in_array($risk->status, ['Resolved', 'Closed'], true);
+
+        if ($wantsResolve && $this->approvals->needsApproval($user)) {
+            $this->approvals->markRiskPendingApproval($risk, $user);
+            $this->activity->log(auth()->id(), 'risk_resolve_requested', $risk, 'Resolve submitted for Admin/PM approval');
+
+            return ProjectTabRedirect::afterProjectAction($project, $request, [
+                'success' => 'Risk sent for Admin/PM approval. It will close after approval.',
+            ]);
+        }
+
+        $resolvedNow = $wantsResolve;
+        if ($resolvedNow) {
+            $data['approval_status'] = 'approved';
+            $data['approved_by'] = $user->id;
+            $data['approved_at'] = now();
+        }
+
+        $risk->update($data);
+
         if ($project) {
             if (in_array($data['status'], ['Resolved', 'Closed'], true)) {
                 $this->notifications->clearActiveRiskAlertsForProject($project);
@@ -135,5 +177,52 @@ class RiskController extends Controller
         }
 
         return ProjectTabRedirect::afterProjectAction($project, $request, ['success' => 'Status updated.']);
+    }
+
+    public function approve(Request $request, ProjectRisk $risk)
+    {
+        $this->ensureRiskAccess($risk);
+        $project = $risk->project;
+        $user = auth()->user();
+
+        if (! $project || ! $this->approvals->canApprove($user, $project)) {
+            abort(403, 'Only Admin or Project Manager can approve risk resolution.');
+        }
+
+        if (! $risk->isPendingApproval()) {
+            return ProjectTabRedirect::afterProjectAction($project, $request, ['warning' => 'This risk is not waiting for approval.']);
+        }
+
+        $note = $request->input('approval_note');
+        $this->approvals->approveRisk($risk, $user, $note);
+        $this->notifications->clearActiveRiskAlertsForProject($project);
+        $health = $this->activity->logAndRefreshHealth(auth()->id(), 'risk_resolved', $project, $risk, 'Risk resolve approved');
+
+        return ProjectTabRedirect::afterProjectAction($project, $request, [
+            'success' => 'Risk resolve approved. Health is now '.$health.'.',
+        ]);
+    }
+
+    public function reject(Request $request, ProjectRisk $risk)
+    {
+        $this->ensureRiskAccess($risk);
+        $project = $risk->project;
+        $user = auth()->user();
+
+        if (! $project || ! $this->approvals->canApprove($user, $project)) {
+            abort(403, 'Only Admin or Project Manager can reject risk resolution.');
+        }
+
+        if (! $risk->isPendingApproval()) {
+            return ProjectTabRedirect::afterProjectAction($project, $request, ['warning' => 'This risk is not waiting for approval.']);
+        }
+
+        $note = $request->input('approval_note');
+        $this->approvals->rejectRisk($risk, $user, $note);
+        $this->activity->log(auth()->id(), 'risk_resolve_rejected', $risk, 'Risk resolve rejected');
+
+        return ProjectTabRedirect::afterProjectAction($project, $request, [
+            'success' => 'Risk resolve rejected. Risk remains open.',
+        ]);
     }
 }

@@ -76,6 +76,8 @@ Route::middleware('auth')->group(function () {
     Route::post('tasks', [TaskController::class, 'store'])->name('tasks.store');
     Route::put('tasks/{task}', [TaskController::class, 'update'])->name('tasks.update');
     Route::patch('tasks/{task}/status', [TaskController::class, 'updateStatus'])->name('tasks.status');
+    Route::post('tasks/{task}/approve', [TaskController::class, 'approve'])->name('tasks.approve');
+    Route::post('tasks/{task}/reject', [TaskController::class, 'reject'])->name('tasks.reject');
 
     Route::get('resources', [ResourceController::class, 'index'])->name('resources.index');
     Route::post('resources', [ResourceController::class, 'store'])->name('resources.store');
@@ -88,6 +90,8 @@ Route::middleware('auth')->group(function () {
     Route::post('risks', [RiskController::class, 'store'])->name('risks.store');
     Route::put('risks/{risk}', [RiskController::class, 'update'])->name('risks.update');
     Route::patch('risks/{risk}/status', [RiskController::class, 'updateStatus'])->name('risks.status');
+    Route::post('risks/{risk}/approve', [RiskController::class, 'approve'])->name('risks.approve');
+    Route::post('risks/{risk}/reject', [RiskController::class, 'reject'])->name('risks.reject');
 
     Route::get('dependencies', [DependencyController::class, 'index'])->name('dependencies.index');
     Route::post('dependencies', [DependencyController::class, 'store'])->name('dependencies.store');

@@ -53,11 +53,18 @@
     <td>{{ $task->title }}</td>
     <td>{{ $task->project?->name }}</td>
     <td class="small">{{ $task->stage?->name ?? '—' }}</td>
-    <td>{{ $task->status }}</td>
+    <td>
+        {{ $task->status }}
+        @if($task->isPendingApproval())
+            <span class="badge text-bg-warning text-dark ms-1">Pending approval</span>
+        @endif
+    </td>
     <td>{{ $task->due_date?->format('M d') ?? '—' }}</td>
     <td class="text-end text-nowrap">
         <button type="button" class="btn btn-sm btn-link" data-bs-toggle="modal" data-bs-target="#editTask{{ $task->id }}">Edit</button>
-        @if($task->status !== 'Completed')
+        @if($task->isPendingApproval())
+            <span class="small text-muted">Waiting for Admin/PM</span>
+        @elseif($task->status !== 'Completed')
             <form method="post" action="{{ route('tasks.status', $task) }}" class="d-inline">@csrf @method('PATCH')
                 <input type="hidden" name="status" value="Completed">
                 <input type="hidden" name="progress" value="100">
