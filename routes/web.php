@@ -65,6 +65,7 @@ Route::middleware('auth')->group(function () {
         Route::get('projects/{project}/completion-report', [ReportController::class, 'projectCompletion'])->name('projects.completion-report');
         Route::get('projects/{project}', [ProjectController::class, 'show'])->name('projects.show');
         Route::put('projects/{project}', [ProjectController::class, 'update'])->name('projects.update');
+        Route::post('projects/{project}/stages/{stage}/approve', [ProjectStageController::class, 'approve'])->name('stages.approve');
         Route::delete('projects/{project}', [ProjectController::class, 'destroy'])->name('projects.destroy');
     });
 

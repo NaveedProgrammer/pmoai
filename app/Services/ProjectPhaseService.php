@@ -14,15 +14,15 @@ class ProjectPhaseService
 
     public function syncProjectPhases(Project $project): void
     {
-        $project->loadMissing(['stages', 'tasks']);
+        $project->loadMissing(['stages', 'tasks', 'risks']);
 
         foreach ($project->stages as $stage) {
             $this->recalculateStageProgress($stage, $project);
         }
 
         $current = $this->currentStage($project);
-        if ($current && $this->stageMeetsCompletionCriteria($current, $project)) {
-            $this->completeStageAndAdvance($project, $current);
+        if ($current) {
+            $this->syncStageGate($project, $current);
         }
 
         $this->finalizeProjectIfDeliveryComplete($project->fresh(['stages', 'tasks']));
@@ -90,34 +90,17 @@ class ProjectPhaseService
 
     public function recalculateStageProgress(ProjectStage $stage, Project $project): void
     {
-        $tasks = $project->tasks->where('project_stage_id', $stage->id);
-        if ($tasks->isEmpty()) {
+        $progress = $this->workProgressPercent($stage, $project);
+        if ($progress === null) {
             return;
         }
 
-        $totalWeight = (float) $tasks->sum('weight');
-        if ($totalWeight <= 0) {
-            $progress = (float) $tasks->avg('progress');
-        } else {
-            $weighted = 0.0;
-            foreach ($tasks as $task) {
-                $weighted += ((float) $task->progress / 100) * (float) $task->weight;
-            }
-            $progress = ($weighted / $totalWeight) * 100;
-        }
-
-        $allDone = $tasks->every(fn (Task $t) => $t->status === 'Completed');
         $updates = [
-            'progress' => round(min(100, max(0, $progress)), 2),
+            'progress' => $progress,
         ];
 
-        if ($allDone && $tasks->isNotEmpty()) {
-            $updates['progress'] = 100;
-            if ($stage->status !== 'Completed') {
-                $updates['status'] = 'Completed';
-                $updates['actual_completion_date'] = $stage->actual_completion_date ?? now()->toDateString();
-            }
-        } elseif ($stage->status === 'Not Started' && $progress > 0) {
+        $isCurrent = $this->currentStage($project)?->id === $stage->id;
+        if ($isCurrent && $stage->status === 'Not Started' && $progress > 0) {
             $updates['status'] = 'In Progress';
             $updates['actual_start_date'] = $stage->actual_start_date ?? now()->toDateString();
         }
@@ -127,29 +110,113 @@ class ProjectPhaseService
         }
     }
 
-    public function stageMeetsCompletionCriteria(ProjectStage $stage, Project $project): bool
+    /**
+     * Each current-stage task and risk is one equal part of the stage bar.
+     * A task contributes its progress. A risk contributes only when it is resolved.
+     */
+    public function workProgressPercent(ProjectStage $stage, Project $project): ?float
     {
-        if ((float) $stage->progress < 100) {
-            $tasks = $project->tasks->where('project_stage_id', $stage->id);
-            if ($tasks->isNotEmpty() && ! $tasks->every(fn (Task $t) => $t->status === 'Completed')) {
-                return false;
+        [$tasks, $risks] = $this->stageWorkItems($stage, $project);
+        $units = $tasks->count() + $risks->count();
+        if ($units === 0) {
+            return null;
+        }
+
+        $done = 0.0;
+        foreach ($tasks as $task) {
+            $done += $task->status === 'Completed' ? 1 : ((float) $task->progress / 100);
+        }
+        foreach ($risks as $risk) {
+            if (in_array($risk->status, ['Resolved', 'Closed'], true)) {
+                $done += 1;
             }
         }
 
-        if ((float) $stage->progress < 100 && $project->tasks->where('project_stage_id', $stage->id)->isEmpty()) {
-            return false;
-        }
+        return round(min(100, max(0, ($done / $units) * 100)), 2);
+    }
 
+    public function stageWorkIsComplete(ProjectStage $stage, Project $project): bool
+    {
         if (filled($stage->blockers)) {
             return false;
         }
 
-        $stageTasks = $project->tasks->where('project_stage_id', $stage->id);
-        if ($stageTasks->isNotEmpty()) {
-            return $stageTasks->every(fn (Task $t) => $t->status === 'Completed');
+        [$tasks, $risks] = $this->stageWorkItems($stage, $project);
+        if ($tasks->isEmpty() && $risks->isEmpty()) {
+            return false;
         }
 
-        return (float) $stage->progress >= 100;
+        if ($tasks->isNotEmpty() && ! $tasks->every(fn (Task $t) => $t->status === 'Completed')) {
+            return false;
+        }
+
+        if ($risks->isNotEmpty() && ! $risks->every(fn ($r) => in_array($r->status, ['Resolved', 'Closed'], true))) {
+            return false;
+        }
+
+        return true;
+    }
+
+    public function stageMeetsCompletionCriteria(ProjectStage $stage, Project $project): bool
+    {
+        return $this->stageWorkIsComplete($stage, $project);
+    }
+
+    /**
+     * @return array{0: \Illuminate\Support\Collection, 1: \Illuminate\Support\Collection}
+     */
+    public function stageWorkItems(ProjectStage $stage, Project $project): array
+    {
+        $project->loadMissing(['tasks', 'risks']);
+
+        return [
+            $project->tasks->where('project_stage_id', $stage->id)->values(),
+            $project->risks->where('project_stage_id', $stage->id)->values(),
+        ];
+    }
+
+    public function syncStageGate(Project $project, ProjectStage $stage): void
+    {
+        if (! $this->stageWorkIsComplete($stage, $project)) {
+            if ($stage->approval_status === 'pending') {
+                $stage->update(['approval_status' => null]);
+            }
+
+            return;
+        }
+
+        if ($stage->approval_status === 'pending') {
+            return;
+        }
+
+        $stage->update(['approval_status' => 'pending']);
+        $next = $project->stages
+            ->where('sort_order', '>', $stage->sort_order)
+            ->sortBy('sort_order')
+            ->first();
+        $this->notifications->notifyProjectStakeholders($project, [
+            'project_id' => $project->id,
+            'type' => 'Stage Approval',
+            'severity' => 'Medium',
+            'title' => $stage->name.' is ready for approval',
+            'message' => $next
+                ? 'All tasks and risks in '.$stage->name.' are done. An administrator must approve before '.$next->name.' opens.'
+                : 'All tasks and risks in '.$stage->name.' are done. An administrator must approve to close the project.',
+            'current_stage' => $stage->name,
+            'recommended_action' => 'An administrator opens the project and approves the stage.',
+            'dedupe_key' => 'stage_gate_'.$project->id.'_'.$stage->id,
+        ]);
+    }
+
+    public function approveStageGate(Project $project, ProjectStage $stage, \App\Models\User $admin): void
+    {
+        $project->loadMissing(['stages', 'tasks', 'risks']);
+        $stage->update([
+            'approval_status' => 'approved',
+            'approved_by' => $admin->id,
+            'approved_at' => now(),
+        ]);
+        $this->completeStageAndAdvance($project->fresh(['stages', 'tasks', 'risks']), $stage->fresh());
     }
 
     protected function completeStageAndAdvance(Project $project, ProjectStage $stage): void
@@ -221,14 +288,25 @@ class ProjectPhaseService
             return;
         }
 
+        $project->loadMissing('stages');
+        $stages = $project->stages->sortBy('sort_order')->values();
         $current = $this->currentStage($project);
-        if (! $current) {
+        if (! $current || $stages->isEmpty()) {
             return;
         }
 
-        $pct = (float) ($current->milestone_progress ?? 0);
-        if ($project->status === 'Completed' || $current->resolvesAsTerminal() && $current->status === 'Completed') {
+        if ($project->status === 'Completed' || ($current->resolvesAsTerminal() && $current->status === 'Completed')) {
             $pct = 100;
+        } else {
+            $sum = 0.0;
+            foreach ($stages as $stage) {
+                if ((int) $stage->id === (int) $current->id) {
+                    $sum += (float) $stage->progress;
+                } elseif ($stage->sort_order < $current->sort_order) {
+                    $sum += 100;
+                }
+            }
+            $pct = $sum / $stages->count();
         }
 
         $project->update([
@@ -685,8 +763,8 @@ class ProjectPhaseService
             $steps[] = [
                 'step' => $n++,
                 'kind' => 'gate',
-                'text' => 'Move to next phase: '.$next->name,
-                'detail' => 'All '.$current->name.' work is complete — confirm in Stages tab.',
+                'text' => 'Wait for an administrator to approve '.$next->name,
+                'detail' => 'All '.$current->name.' tasks and risks are done. The next stage stays closed until an admin approves.',
             ];
         } elseif ($next) {
             $remaining = max(0, 100 - (float) $current->progress);

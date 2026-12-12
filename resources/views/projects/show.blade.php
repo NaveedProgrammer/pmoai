@@ -27,6 +27,20 @@
     $aiTemporal = $aiBrief?->temporal_insights ?? [];
     $projectIsClosed = in_array($project->status, ['Completed', 'Cancelled'], true)
         || !empty($phaseGuidance['is_project_complete']);
+    $currentStageModel = $project->stages->firstWhere('id', $project->current_project_stage_id)
+        ?? $project->stages->firstWhere('name', $project->current_stage);
+    $currentStageTasks = $currentStageModel
+        ? $project->tasks->where('project_stage_id', $currentStageModel->id)->values()
+        : $project->tasks;
+    $currentStageRisks = $currentStageModel
+        ? $project->risks->where('project_stage_id', $currentStageModel->id)->values()
+        : $project->risks;
+    $stageGateReady = $currentStageModel
+        && ! $projectIsClosed
+        && app(\App\Services\ProjectPhaseService::class)->stageWorkIsComplete($currentStageModel, $project);
+    $nextStageModel = $currentStageModel
+        ? $project->stages->where('sort_order', '>', $currentStageModel->sort_order)->sortBy('sort_order')->first()
+        : null;
 @endphp
 @if($project->ai_analysis_pending && !$projectIsClosed)
 <section class="alert alert-info py-2 px-3 mb-3 small d-flex align-items-center gap-2">
@@ -111,6 +125,32 @@
     Add a <strong>description</strong> below and save, or run <strong>AI check</strong>, so AI can assess future risks.
 </section>
 @endif
+@if($stageGateReady && $currentStageModel)
+<section class="pmo-card p-3 mb-3 border-warning">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div>
+            <p class="small fw-semibold text-uppercase text-warning mb-1">Stage approval</p>
+            <p class="mb-0">Every task and risk in <strong>{{ $currentStageModel->name }}</strong> is done.
+                @if($nextStageModel)
+                    An administrator must approve before <strong>{{ $nextStageModel->name }}</strong> opens.
+                @else
+                    An administrator must approve to close the project.
+                @endif
+            </p>
+        </div>
+        @if(auth()->user()->isAdministrator())
+            <form method="post" action="{{ route('stages.approve', [$project, $currentStageModel]) }}">
+                @csrf
+                <button class="btn btn-warning" type="submit">
+                    @if($nextStageModel) Approve and open {{ $nextStageModel->name }} @else Approve and close project @endif
+                </button>
+            </form>
+        @else
+            <span class="badge text-bg-warning text-dark">Waiting for an administrator</span>
+        @endif
+    </div>
+</section>
+@endif
 <aside class="pmo-project-report-strip mb-3 d-flex flex-wrap align-items-center justify-content-between gap-3">
     <div>
         <p class="pmo-section-eyebrow mb-1">Reporting</p>
@@ -163,13 +203,15 @@
     <section class="col-6 col-md-3">
         <article class="pmo-project-kpi">
             <span class="pmo-project-kpi__label">Tasks</span>
-            <span class="pmo-project-kpi__value">{{ $project->tasks->count() }}</span>
+            <span class="pmo-project-kpi__value">{{ $currentStageTasks->count() }}</span>
+            <span class="pmo-project-kpi__hint">{{ $currentStageModel?->name ?? 'Current stage' }}</span>
         </article>
     </section>
     <section class="col-6 col-md-3">
         <article class="pmo-project-kpi">
             <span class="pmo-project-kpi__label">Open risks</span>
-            <span class="pmo-project-kpi__value">{{ $project->risks->whereIn('status',['Open','In Progress'])->count() }}</span>
+            <span class="pmo-project-kpi__value">{{ $currentStageRisks->filter->isOpen()->count() }}</span>
+            <span class="pmo-project-kpi__hint">{{ $currentStageModel?->name ?? 'Current stage' }}</span>
         </article>
     </section>
 </section>
@@ -293,7 +335,7 @@
     </section>
 
     <section class="tab-pane fade @if($activeProjectTab === 'stages') show active @endif" id="tab-stages" role="tabpanel">
-        <p class="small text-muted mb-2">When the project was created, AI prepared tasks and risks for each stage. Focus on the <strong>current</strong> stage first. To move on: finish that stage’s tasks, clear blockers, then set status to <strong>Completed</strong> at 100%.</p>
+        <p class="small text-muted mb-2">Work only the <strong>current</strong> stage. Finish its tasks and risks, then an administrator approves the move to the next stage. Later stages stay hidden until then.</p>
         <section class="row g-3">
             @foreach($project->stages as $stage)
                 @php
@@ -317,7 +359,9 @@
                         <section class="pmo-progress mb-2"><span style="width:{{ $stage->progress }}%"></span></section>
                         <p class="small mb-1"><span class="text-muted">Progress:</span> {{ $stage->progress }}%</p>
                         <p class="small mb-1"><span class="text-muted">Stage health:</span> updates from this stage’s tasks, risks, and blockers</p>
-                        <p class="small mb-1"><span class="text-muted">AI plan:</span> {{ $stageTasks->count() }} tasks · {{ $openStageRisks->count() }} open risks</p>
+                        @if($isCurrentStage)
+                            <p class="small mb-1"><span class="text-muted">This stage:</span> {{ $stageTasks->count() }} tasks · {{ $openStageRisks->count() }} open risks</p>
+                        @endif
                         @if($stage->planned_completion_date)
                             <p class="small mb-1"><span class="text-muted">Target:</span> {{ $stage->planned_completion_date->format('M d, Y') }}</p>
                         @endif
@@ -328,7 +372,9 @@
                             <p class="small text-warning mb-2"><i class="bi bi-exclamation-triangle me-1"></i>{{ $stage->blockers }}</p>
                         @endif
 
-                        @if($stageTasks->isNotEmpty())
+                        @if(! $isCurrentStage)
+                            <p class="small text-muted mb-2">Tasks and risks for this stage stay hidden until it is the current stage.</p>
+                        @elseif($stageTasks->isNotEmpty())
                             <p class="small fw-semibold mb-1 mt-2">Stage tasks</p>
                             <ul class="small mb-2 ps-3">
                                 @foreach($stageTasks->take(5) as $task)
@@ -343,7 +389,7 @@
                             </ul>
                         @endif
 
-                        @if($openStageRisks->isNotEmpty())
+                        @if($isCurrentStage && $openStageRisks->isNotEmpty())
                             <p class="small fw-semibold mb-1">Stage risks</p>
                             <ul class="small mb-2 ps-3">
                                 @foreach($openStageRisks->take(5) as $risk)
@@ -370,14 +416,14 @@
 
     <section class="tab-pane fade @if($activeProjectTab === 'tasks') show active @endif" id="tab-work" role="tabpanel">
         <section class="d-flex justify-content-between mb-2 flex-wrap gap-2">
-            <span class="small text-muted">{{ $project->tasks->count() }} tasks total · focus current stage first</span>
-            <a href="{{ route('tasks.index',['project_id'=>$project->id]) }}" class="btn btn-sm btn-primary">Manage tasks</a>
+            <span class="small text-muted">{{ $currentStageTasks->count() }} tasks in {{ $currentStageModel?->name ?? 'this stage' }}</span>
+            <a href="{{ route('tasks.index',['project_id'=>$project->id, 'project_stage_id'=>$currentStageModel?->id]) }}" class="btn btn-sm btn-primary">Manage tasks</a>
         </section>
         <section class="pmo-card table-responsive">
             <table class="table table-compact mb-0 align-middle">
                 <thead><tr><th>Code</th><th>Task</th><th>Stage</th><th>Assignee</th><th>Status</th><th>Progress</th><th>Due</th><th></th></tr></thead>
                 <tbody>
-                @forelse($project->tasks->sortBy(fn ($t) => sprintf('%04d-%s', (int) ($t->stage?->sort_order ?? $project->stages->firstWhere('id', $t->project_stage_id)?->sort_order ?? 999), $t->title)) as $task)
+                @forelse($currentStageTasks->sortBy('title') as $task)
                     @php
                         $taskStage = $project->stages->firstWhere('id', $task->project_stage_id);
                         $taskIsCurrent = $taskStage && ((int) $taskStage->id === (int) $project->current_project_stage_id || $taskStage->name === $project->current_stage);
@@ -420,7 +466,7 @@
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="8" class="text-muted">No tasks yet. After project create, AI adds at least five tasks per stage.</td></tr>
+                    <tr><td colspan="8" class="text-muted">No tasks for {{ $currentStageModel?->name ?? 'the current stage' }}.</td></tr>
                 @endforelse
                 </tbody>
             </table>
@@ -504,24 +550,12 @@
                 <a class="small" href="{{ route('expenses.index',['project_id'=>$project->id]) }}">Add expense →</a>
             </section>
             <section class="col-lg-6">
-                <h6 class="fw-semibold">Risks by stage</h6>
-                <p class="small text-muted mb-2">Active: <strong>{{ $project->risks->filter->isOpen()->count() }}</strong> · Resolved: <strong>{{ $project->risks->filter(fn($r)=>in_array($r->status,['Resolved','Closed'],true))->count() }}</strong></p>
-                @php
-                    $risksByStage = $project->risks->groupBy(function ($risk) use ($project) {
-                        $stage = $project->stages->firstWhere('id', $risk->project_stage_id);
-                        return $stage?->name ?: 'No stage linked';
-                    });
-                @endphp
-                @forelse($risksByStage as $stageName => $stageRisks)
-                    @php
-                        $isCurrentRiskStage = $stageName === $project->current_stage;
-                    @endphp
-                    <section class="pmo-card mb-2 {{ $isCurrentRiskStage ? 'border border-primary' : '' }}">
+                <h6 class="fw-semibold">{{ $currentStageModel?->name ?? 'Current stage' }} risks</h6>
+                <p class="small text-muted mb-2">Open: <strong>{{ $currentStageRisks->filter->isOpen()->count() }}</strong> · Resolved: <strong>{{ $currentStageRisks->filter(fn($r)=>in_array($r->status,['Resolved','Closed'],true))->count() }}</strong></p>
+                @forelse(collect([$currentStageRisks])->filter(fn ($rows) => $rows->isNotEmpty()) as $stageRisks)
+                    <section class="pmo-card mb-2 border border-primary">
                         <div class="px-3 pt-2 pb-1 d-flex justify-content-between align-items-center">
-                            <p class="small fw-semibold mb-0">
-                                {{ $stageName }}
-                                @if($isCurrentRiskStage)<span class="badge text-bg-primary ms-1">Current</span>@endif
-                            </p>
+                            <p class="small fw-semibold mb-0">{{ $currentStageModel?->name ?? 'Current stage' }} <span class="badge text-bg-primary ms-1">Current</span></p>
                             <span class="small text-muted">{{ $stageRisks->filter->isOpen()->count() }} open</span>
                         </div>
                         <section class="table-responsive">
@@ -568,7 +602,7 @@
                 @empty
                     <section class="pmo-card p-3 text-muted small">None yet</section>
                 @endforelse
-                <a class="small" href="{{ route('risks.index', ['project_id' => $project->id]) }}">Open risks page →</a>
+                <a class="small" href="{{ route('risks.index', ['project_id' => $project->id, 'project_stage_id' => $currentStageModel?->id]) }}">Open risks page →</a>
             </section>
         </section>
     </section>

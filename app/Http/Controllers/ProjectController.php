@@ -128,7 +128,8 @@ class ProjectController extends Controller
 
     public function show(Request $request, Project $project)
     {
-        $project->load([
+        $this->progress->recalculate($project);
+        $project->refresh()->load([
             'portfolio', 'projectManager', 'stages.responsibleUser', 'tasks.assignee',
             'expenses.category', 'risks', 'members.user', 'resourceAllocations.resource',
             'incomingDependencies.sourceProject', 'outgoingDependencies.dependentProject',

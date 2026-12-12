@@ -61,19 +61,7 @@ class ProjectStageController extends Controller
         $project = $stage->project;
         $project->load('stages');
 
-        if ($data['status'] === 'Completed' && ! $wasCompleted) {
-            $next = $project->stages
-                ->where('sort_order', '>', $stage->sort_order)
-                ->sortBy('sort_order')
-                ->first();
-            if ($next && $next->status === 'Not Started') {
-                $next->update([
-                    'status' => 'In Progress',
-                    'actual_start_date' => $next->actual_start_date ?? now()->toDateString(),
-                ]);
-            }
-            $this->phases->setCurrentStage($project, $next ?? $stage);
-        } else {
+        if (! ($data['status'] === 'Completed' && ! $wasCompleted)) {
             $this->phases->setCurrentStage($project, $stage);
         }
 
@@ -92,5 +80,43 @@ class ProjectStageController extends Controller
         $this->activity->logAndScheduleAi(auth()->id(), 'stage_updated', $project, $stage, 'Stage updated: '.$stage->name);
 
         return ProjectTabRedirect::afterProjectAction($project, $request, ['success' => 'Stage updated.']);
+    }
+
+    public function approve(Request $request, Project $project, ProjectStage $stage)
+    {
+        $user = $request->user();
+        if (! $user || ! $user->isAdministrator()) {
+            abort(403, 'Only an administrator can approve a stage.');
+        }
+
+        if ((int) $stage->project_id !== (int) $project->id) {
+            abort(404);
+        }
+
+        $project->load(['stages', 'tasks', 'risks']);
+        $current = $this->phases->currentStage($project);
+        if (! $current || (int) $current->id !== (int) $stage->id) {
+            return ProjectTabRedirect::afterProjectAction($project, $request, [
+                'error' => 'Approve the stage that is current.',
+            ]);
+        }
+
+        if (! $this->phases->stageWorkIsComplete($stage, $project)) {
+            return ProjectTabRedirect::afterProjectAction($project, $request, [
+                'error' => 'Finish every task and risk in '.$stage->name.' before approval.',
+            ]);
+        }
+
+        $this->phases->approveStageGate($project, $stage, $user);
+        $this->progress->recalculate($project->fresh());
+        $project->refresh();
+        $this->activity->logAndScheduleAi(auth()->id(), 'stage_updated', $project, $stage, 'Administrator approved '.$stage->name);
+
+        $nextName = $project->current_stage;
+        $message = $project->status === 'Completed'
+            ? $stage->name.' approved. The project is complete.'
+            : $stage->name.' approved. '.$nextName.' is now the current stage.';
+
+        return ProjectTabRedirect::afterProjectAction($project, $request, ['success' => $message]);
     }
 }

@@ -285,4 +285,27 @@ class AiAnalysisValidationTest extends TestCase
         $this->assertSame(['Integration work is blocked'], array_column($created['create'], 'title'));
         $this->assertSame(['Defect leakage in testing'], array_column($created['suggest'], 'title'));
     }
+
+    public function test_stage_progress_counts_tasks_and_risks_and_waits_for_both(): void
+    {
+        $service = app(\App\Services\ProjectPhaseService::class);
+        $project = new \App\Models\Project(['current_stage' => 'Initiation', 'current_project_stage_id' => 1]);
+        $stage = new \App\Models\ProjectStage(['name' => 'Initiation', 'status' => 'In Progress']);
+        $stage->id = 1;
+
+        $done = new \App\Models\Task(['project_stage_id' => 1, 'status' => 'Completed', 'progress' => 100]);
+        $open = new \App\Models\Task(['project_stage_id' => 1, 'status' => 'Not Started', 'progress' => 0]);
+        $risk = new \App\Models\ProjectRisk(['project_stage_id' => 1, 'status' => 'Open']);
+        $project->setRelation('tasks', collect([$done, $open]));
+        $project->setRelation('risks', collect([$risk]));
+
+        $this->assertEquals(33.33, $service->workProgressPercent($stage, $project));
+        $this->assertFalse($service->stageWorkIsComplete($stage, $project));
+
+        $open->status = 'Completed';
+        $open->progress = 100;
+        $risk->status = 'Resolved';
+        $this->assertEquals(100.0, $service->workProgressPercent($stage, $project));
+        $this->assertTrue($service->stageWorkIsComplete($stage, $project));
+    }
 }
